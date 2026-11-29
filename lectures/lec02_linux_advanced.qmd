@@ -1,5 +1,5 @@
 ---
-title: "Lecture 2: Advanced Linux"
+title: "Lecture 2: Advanced *nix, Data Formats and Open Source"
 subtitle: "Big Data Algorithms"
 format:
   html:

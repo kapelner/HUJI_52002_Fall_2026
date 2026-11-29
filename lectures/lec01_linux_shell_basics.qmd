@@ -1,5 +1,5 @@
 ---
-title: "Lecture 1: Working at the Unix Command Line"
+title: "Lecture 1: Basic *nix"
 subtitle: "Big Data Algorithms"
 format:
   html:

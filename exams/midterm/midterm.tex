@@ -1,0 +1,1651 @@
+%QUESTIONS THAT RELY ON A PREVIOUS QUESTION (keep these together and in order when editing or reordering)
+%Every dependence is inside one problem: the 7 problems are independent of each other (which is what lets the four forms
+%of \permutationversion reorder them). Numbers and letters below are as written in this file; each chain is one
+%questionsrc block, so it is never split or reordered (the forms shuffle the blocks, and print other letters).
+%  1f -> 1g -> 1h -> 1i  all use the script s.sh of 1f (1g: its first line; 1h: its permissions, "here and in the next question"; 1i: chmod on s.sh)
+%  2a -> 2b              the two "cut -d, -f2 toy.csv | ..." questions (uniq vs. sort -u) are one block; 2b's solution refers to "the previous question"
+%  3c -> 3d              3d asks about the phone column of 3c's hospital table ("the previous question")
+%  3g -> 3h              3h reformats 3g's XML record as CSV ("the previous question")
+%  5b -> 5c              5c adds an index to 5b's table and reruns 5b's query ("You now run...")
+%  6c -> 6d              6d asks which of 6c's two averages is right ("the previous question")
+%  3e + 3f              the two "Which format is best for this task?" questions are one block, to keep them together
+%  4a                    one choice refers to the rsync command of another ("like the rsync command in this question")
+%  7e                    mentions "the window function version" (the row_number query of 6j) but needs nothing from it
+%Shared setup, not answers: toy.csv and the CREATE TABLE toy / \copy commands are on the front page (page 3) and are used by
+%Problem 2, Problem 6, 7c and 7d.
+
+\documentclass[12pt]{article}
+
+\include{preamble}
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%FOUR FORMS OF THE EXAM, for students sitting next to each other
+%\permutationversion{X} with X = A, B, C or D picks the form: it sets the order of the 7 problems, the order of the
+%questions inside each problem, and the order of the choices of every multiple choice question (in the solutions, the
+%circled letters and the explanations follow along).
+%Compile once per form (and once more with the solutions toggle) to get the 4 exams and their 4 keys.
+%Problem orders (problem numbers as written in this file, which is form A's order):
+%  A: 1 2 3 4 5 6 7    B: 3 5 7 1 6 4 2    C: 6 3 2 7 4 1 5    D: 5 4 6 2 1 7 3
+%  No problem sits in the same position in any two forms, no two forms share a pair of neighboring problems, and any two
+%  forms disagree on the relative order of at least 12 of the 21 pairs of problems (the maximum possible average is 14).
+%Questions and choices: each problem's list of question blocks, and each choice list, gets one random order (seeded by
+%  its place in this file, so it is the same in every form and every compile), and forms A, B, C, D show it rotated by
+%  0, 1, 2, 3 places, so two forms never show the same block or choice in the same position. With 3 items that is
+%  impossible for 4 forms, so form D shows the order reversed and shares one position with each other form, the fewest
+%  possible; with 2 blocks (Problem 5) forms A and D show one order, B and C the other.
+%  A question block is one question, or questions that depend on each other (listed at the very top of this file): those
+%  are one block, so they stay together and in their written order.
+%How to write a problem / a multiple choice question (the machinery below writes each block to a file and reads them back
+%in the chosen order; that keeps \lstinline and lstlisting working inside them):
+%  \begin{problemsrc}{k} ... \end{problemsrc}  wraps problem k; \printproblems prints them all
+%  inside a problem's enumerate: \begin{questionsrc} ... \end{questionsrc} wraps each question block, and \printquestions
+%  (just before the problem's \end{enumerate}) prints the blocks
+%  \begin{choices}
+%  \begin{choicesrc} \titem a true choice (or \item for a false one) \end{choicesrc}   (each on its own line)
+%  \begin{choiceexpl} the explanation of the choice above, printed in the solutions after its letter \end{choiceexpl}
+%  \end{choices}
+%  and in the solution: \choiceexplanations prints "(letter) explanation" for the last choice list, in letter order.
+%  The begin and end lines of these environments must be on lines of their own.
+\newcommand{\permutationversion}[1]{%
+  \gdef\examversion{#1}%
+  \global\versionindex=\numexpr`#1-`A\relax
+  \ifnum\versionindex<0 \errmessage{\string\permutationversion\space takes A, B, C or D}\fi
+  \ifnum\versionindex>3 \errmessage{\string\permutationversion\space takes A, B, C or D}\fi}
+\newcount\versionindex
+
+\permutationversion{D} %A, B, C or D
+
+
+\newtoggle{solutions}
+%\toggletrue{solutions} %uncomment this line to print the solutions
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+%solutions are written in dark red (prints as a dark gray in black and white)
+\usepackage{tikz}
+\definecolor{solred}{rgb}{0.55,0,0}
+\renewcommand{\inred}[1]{\color{solred}#1\color{black}}
+%\titem is an \item whose statement is true: in the solutions its letter is circled in dark red
+\newcommand{\solcircle}[1]{\tikz[baseline=(c.base)]\node[draw=solred, circle, thick, inner sep=1pt, minimum size=1.35em, text=solred, font=\bfseries](c){#1};}
+\newcommand{\titem}{\iftoggle{solutions}{\refstepcounter{enumii}\item[\solcircle{\alph{enumii}}.]}{\item}}
+
+\newcommand{\instr}{Circle all of the following that are \textbf{true}. It is possible that none are true and it is possible that all are true.}
+
+\newcommand{\logbaseten}[1]{\text{log$_{10}$}\parens{#1}}
+
+
+%machinery of the four forms (see \permutationversion at the top)
+\makeatletter
+\newcount\exam@q \newcount\exam@localq \newcount\exam@n \newcount\exam@nq \newcount\exam@k \newcount\exam@i \newcount\exam@t
+%problems
+\newcommand{\exam@problemorder}{\ifcase\versionindex 1,2,3,4,5,6,7\or 3,5,7,1,6,4,2\or 6,3,2,7,4,1,5\or 5,4,6,2,1,7,3\fi}
+\newenvironment{problemsrc}[1]{\VerbatimEnvironment\begin{VerbatimOut}{\jobname-problem#1.tex}}{\end{VerbatimOut}}
+\newcommand{\printproblems}{\edef\exam@order{\exam@problemorder}\@for\exam@p:=\exam@order\do{\global\exam@nq=0 \xdef\exam@curp{\exam@p}\input{\jobname-problem\exam@p.tex}}}
+%\exam@permute{n}{seed}: \exam@pos{k} (k = 1..n) is the item shown in position k in this form. One random order per seed
+%(the same in every form and every compile); form v shows it rotated by v places, or for v >= n reversed and rotated by v-n
+\def\exam@base#1{\csname exam@base@#1\endcsname}
+\def\exam@pos#1{\csname exam@pos@#1\endcsname}
+\def\exam@mod#1#2{% \exam@t := #1 mod #2, for #1 >= 0
+  \exam@t=\numexpr#1\relax \exam@i=\exam@t \divide\exam@i by #2 \advance\exam@t by -\numexpr\exam@i*(#2)\relax}
+\def\exam@permute#1#2{%
+  \edef\exam@pn{\number\numexpr#1\relax}%
+  \pgfmathsetseed{\number\numexpr#2\relax}%
+  \exam@k=0
+  \loop\ifnum\exam@k<\exam@pn\relax \advance\exam@k by 1 \expandafter\edef\csname exam@base@\the\exam@k\endcsname{\the\exam@k}\repeat
+  \exam@k=\exam@pn\relax
+  \loop\ifnum\exam@k>1
+    \pgfmathrandominteger{\exam@r}{1}{\the\exam@k}%
+    \edef\exam@a{\exam@base{\the\exam@k}}\edef\exam@b{\exam@base{\exam@r}}%
+    \expandafter\let\csname exam@base@\the\exam@k\endcsname\exam@b
+    \expandafter\let\csname exam@base@\exam@r\endcsname\exam@a
+    \advance\exam@k by -1
+  \repeat
+  \exam@k=0
+  \loop\ifnum\exam@k<\exam@pn\relax \advance\exam@k by 1
+    \ifnum\versionindex<\exam@pn\relax \exam@mod{\exam@k-1+\versionindex}{\exam@pn}%
+    \else \exam@mod{\exam@pn-\exam@k+\versionindex-\exam@pn}{\exam@pn}\fi
+    \advance\exam@t by 1
+    \expandafter\xdef\csname exam@pos@\the\exam@k\endcsname{\exam@base{\the\exam@t}}%
+  \repeat}
+%questions: the blocks of a problem (a question, or questions that depend on each other) in the order of the form
+\newenvironment{questionsrc}{\VerbatimEnvironment\begin{VerbatimOut}{\jobname-q\exam@curp-\the\numexpr\exam@nq+1\relax.tex}}{\end{VerbatimOut}\global\advance\exam@nq by 1 }
+\def\exam@startblock#1{\xdef\exam@curb{#1}\global\exam@localq=0 }
+\newcommand{\printquestions}{%
+  \exam@permute{\exam@nq}{104729*\exam@curp+2026}%
+  \gdef\exam@qinputs{}%
+  \exam@k=0
+  \loop\ifnum\exam@k<\exam@nq \advance\exam@k by 1
+    \xdef\exam@qinputs{\unexpanded\expandafter{\exam@qinputs}\noexpand\exam@startblock{\exam@pos{\the\exam@k}}\noexpand\input{\jobname-q\exam@curp-\exam@pos{\the\exam@k}.tex}}%
+  \repeat
+  \exam@qinputs}
+%choices: the id of a choice list is 100 * its problem's number in this file + 10 * its block's place in the problem + its
+%place in the block, the same in every form. \begin{choices}[s] adds s to its random seed, to pick another random order.
+\newenvironment{choices}[1][0]{\xdef\exam@seedshift{#1}\global\advance\exam@localq by 1 \global\exam@q=\numexpr100*\exam@curp+10*\exam@curb+\exam@localq\relax \global\exam@n=0 }{\exam@printchoices}
+\newenvironment{choicesrc}{\VerbatimEnvironment\begin{VerbatimOut}{\jobname-c\the\exam@q-\the\numexpr\exam@n+1\relax.tex}}{\end{VerbatimOut}\global\advance\exam@n by 1 }
+\newenvironment{choiceexpl}{\VerbatimEnvironment\begin{VerbatimOut}{\jobname-e\the\exam@q-\the\exam@n.tex}}{\end{VerbatimOut}\expandafter\gdef\csname exam@hasexpl@\the\exam@q @\the\exam@n\endcsname{}}
+\newcommand{\exam@printchoices}{%
+  \exam@permute{\exam@n}{7919*\exam@q+52002+\exam@seedshift}%
+  \gdef\exam@inputs{}%
+  \exam@k=0
+  \loop\ifnum\exam@k<\exam@n \advance\exam@k by 1
+    \expandafter\xdef\csname exam@perm@\the\exam@q @\the\exam@k\endcsname{\exam@pos{\the\exam@k}}%
+    \xdef\exam@inputs{\unexpanded\expandafter{\exam@inputs}\noexpand\input{\jobname-c\the\exam@q-\exam@pos{\the\exam@k}.tex}}%
+  \repeat
+  \begin{enumerate}[a.]\exam@inputs\end{enumerate}}
+\newcommand{\choiceexplanations}{%
+  \gdef\exam@expls{}%
+  \exam@k=0
+  \loop\ifnum\exam@k<\exam@n \advance\exam@k by 1
+    \edef\exam@srcnum{\csname exam@perm@\the\exam@q @\the\exam@k\endcsname}%
+    \ifcsname exam@hasexpl@\the\exam@q @\exam@srcnum\endcsname
+      \xdef\exam@expls{\unexpanded\expandafter{\exam@expls}(\@alph{\exam@k}) \noexpand\input{\jobname-e\the\exam@q-\exam@srcnum.tex}\space}%
+    \fi
+  \repeat
+  \exam@expls}
+\makeatother
+
+%listings styles for code: sh (bash commands), sql (SQL / psql) and out (plain text, e.g. file contents)
+%keep each subquestion on one page: start a new page if the question (its text, code and options) would not fit
+\usepackage{needspace}
+\let\oldproblem\problem
+%a problem starts only if 28 lines are left on the page, and its first question then skips its own check, so it always
+%starts right below the problem's header: a header is never stranded alone at the bottom of a page
+\newif\ifexamfirstquestion
+\renewcommand{\problem}{\Needspace{28\baselineskip}\global\examfirstquestiontrue\oldproblem}
+%extra space before each question (but the first of a problem), per form: the forms whose questions would end early get
+%their questions spread out so that every form fills all 20 numbered pages (set by trying values; see \permutationversion)
+%working ranges found (forms A, B, C, D): exam 0-0.75, 0.42-0.47, 0-0.40, 0.45-0.75 cm; key 0-1.2+, 0.20-0.45, 0.70-0.90, 0.15-1.10 cm
+\newcommand{\examextraspace}{\iftoggle{solutions}%
+  {\ifcase\versionindex 0.40cm\or 0.35cm\or 0.80cm\or 0.60cm\fi}%key
+  {\ifcase\versionindex 0.40cm\or 0.45cm\or 0.20cm\or 0.60cm\fi}}%exam
+\newcommand{\examquestionspace}[1]{\ifexamfirstquestion\global\examfirstquestionfalse\else\vspace{\examextraspace}\Needspace{#1\baselineskip}\fi}
+\let\oldsubquestionwithpoints\subquestionwithpoints
+\renewcommand{\subquestionwithpoints}[1]{\examquestionspace{16}\oldsubquestionwithpoints{#1}}
+\renewcommand{\truefalsesubquestionwithpoints}[1]{\examquestionspace{20}\oldsubquestionwithpoints{#1}}
+%solutions: box the output a question asks for, so the answer stands apart from the explanation (lines separated by \\)
+\newcommand{\outbox}[1]{\fbox{\begin{tabular}{@{}l@{}}#1\end{tabular}}}
+%blank output table for the students to fill in: \begin{anstable}{number of columns}{column width} \ans{x} & \ans{y} \\ \hline ... \end{anstable}
+%each \ans{} cell is blank on the exam and filled in red in the solutions
+\newcommand{\ans}[1]{\iftoggle{solutions}{\textcolor{solred}{\texttt{#1}}}{}}
+\newcommand{\anstext}[1]{\iftoggle{solutions}{\textcolor{solred}{#1}}{}} %like \ans, in the normal font (for words, not code)
+\newcommand{\hd}[1]{\texttt{#1}} %a column name printed in the header row of an anstable (given to the students)
+\newenvironment{anstable}[2]{\par\smallskip\noindent\renewcommand{\arraystretch}{1.8}\begin{tabular}{|*{#1}{p{#2}|}}\hline}{\end{tabular}\par\smallskip}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}               %vector version of the default font under T1
+\usepackage[varqu,scaled=0.92]{zi4} %Inconsolata typewriter font: has a real bold (cmtt does not) and straight quotes
+\usepackage{textcomp}
+%colors are dark enough to print as distinct grays in black and white; bold keywords and italic comments also tell them apart without color
+\definecolor{codekw}{rgb}{0.05,0.15,0.50}   %dark navy, keywords (also bold)
+\definecolor{codecomment}{rgb}{0.10,0.42,0.18} %dark green, comments (also italic)
+\definecolor{codestr}{rgb}{0.60,0.12,0.08}  %dark brick red, quoted strings
+\definecolor{codebg}{gray}{0.965}            %very light gray background: subtle in color, nearly white on paper
+\definecolor{coderule}{gray}{0.55}
+\lstdefinestyle{codebase}{numbers=none, title=, caption=, basicstyle=\small\ttfamily\color{black}, columns=fullflexible, keepspaces=true, upquote=true, showstringspaces=false, breaklines=true, frame=single, framerule=0.4pt, rulecolor=\color{coderule}, backgroundcolor=\color{codebg}, xleftmargin=3pt, xrightmargin=3pt, framexleftmargin=3pt, framexrightmargin=3pt, keywordstyle=\color{codekw}\bfseries, commentstyle=\color{codecomment}\itshape, stringstyle=\color{codestr}}
+\lstdefinestyle{sh}{style=codebase, language=bash, morekeywords={grep, cut, sort, uniq, wc, awk, sed, tar, gzip, zcat, rsync, ssh, ls, cat, chmod, kill, nohup, curl, head, tail}}
+\lstdefinestyle{sql}{style=codebase, language=SQL, morekeywords={ILIKE, OVER, PARTITION, EXCEPT, RETURNING, NULLIF, BEGIN, COMMIT, ROLLBACK, TABLESAMPLE, BERNOULLI, WITH, ALTER, INDEX, UNIQUE, DATE, TYPE}}
+\lstdefinestyle{out}{style=codebase, language={}}
+%inline code (\lstinline) in the size of the surrounding text, like \texttt, so the two look the same (code blocks stay \small)
+\makeatletter\lst@AddToHook{TextStyle}{\let\lst@basicstyle\ttfamily}\makeatother
+\title{52002 Fall \the\year{} \\ Midterm Examination}
+\author{Professor Adam Kapelner}
+
+\date{Exam date: November 29, \the\year{}}
+
+\begin{document}
+\maketitle
+
+\noindent T"Z ID Number \line(1,0){380}
+
+\thispagestyle{empty}
+
+\section*{Code of Academic Integrity}
+
+\footnotesize
+Since the college is an academic community, its fundamental purpose is the pursuit of knowledge. Essential to the success of this educational mission is a commitment to the principles of academic integrity. Every member of the college community is responsible for upholding the highest standards of honesty at all times. Students, as members of the community, are also responsible for adhering to the principles and spirit of the following Code of Academic Integrity.
+
+Activities that have the effect or intention of interfering with education, pursuit of knowledge, or fair evaluation of a student's performance are prohibited. Examples of such activities include but are not limited to the following definitions:
+
+\paragraph{Cheating} Using or attempting to use unauthorized assistance, material, or study aids in examinations or other academic work or preventing, or attempting to prevent, another from using authorized assistance, material, or study aids. Example: using an unauthorized cheat sheet in a quiz or exam, altering a graded exam and resubmitting it for a better grade, etc.\\
+\\
+\noindent I acknowledge and agree to uphold this Code of Academic Integrity. \\~\\
+
+\begin{center}
+\line(1,0){350} ~~~ \line(1,0){100}\\
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~signature~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ date
+\end{center}
+
+\normalsize
+
+\section*{Instructions}
+This exam is 110 minutes (or 137.5, 165 minutes with a 25\%, 50\% additional time permission slip respectively). The exam is closed-book. You are allowed \textbf{one} page (front and back) of a \qu{cheat sheet}, blank scrap paper (provided by the proctor) and a graphing calculator (which is not your smartphone). Please read the questions carefully. Within each problem, I recommend considering the questions that are easy first and then circling back to evaluate the harder ones. No food is allowed, only drinks. %If the question reads \qu{compute,} this means the solution will be a number otherwise you can leave the answer in \textit{any} widely accepted mathematical notation which could be resolved to an exact or approximate number with the use of a computer. I advise you to skip problems marked \qu{[Extra Credit]} until you have finished the other questions on the exam, then loop back and plug in all the holes. I also advise you to use pencil. The exam is 100 points total plus extra credit. Partial credit will be granted for incomplete answers on most of the questions. \fbox{Box} in your final answers. Good luck!
+
+\pagebreak
+%printed double sided: page 2 (back of the cover) is blank, page 3 holds toy.csv for Problems 2 and 6, page 4 (its back) is blank
+\thispagestyle{empty}\null
+\pagebreak
+\thispagestyle{empty}
+\section*{The file \texttt{toy.csv} (for various problems on the exam)}
+\noindent Here is the complete file \texttt{toy.csv}, a tiny version of \texttt{covid.csv} with made-up numbers (notice that the \texttt{deaths} of Alameda on 2020-12-31 is missing):
+
+\input{_toy2_csv}
+
+\noindent In the Postgres problems, \texttt{toy.csv} is loaded into a table named \texttt{toy} via the following:
+
+\begin{lstlisting}[style=sql]
+CREATE TABLE toy (date date, county text, state text, cases integer, deaths integer);
+\copy toy FROM 'toy.csv' CSV HEADER
+\end{lstlisting}
+\pagebreak
+\thispagestyle{empty}\null
+\pagebreak
+\setcounter{page}{1} %the four front pages are not numbered: Problem 1 starts on page 1
+
+\begin{problemsrc}{1}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\problem This problem is about working at the Linux command line. Unless stated otherwise, assume you are in a \texttt{bash} shell on Ubuntu or macOS.
+
+\begin{enumerate}[(a)]
+
+\begin{questionsrc}
+\subquestionwithpoints{5} Consider the command below.
+
+\begin{lstlisting}[style=sh]
+curl -L -o states.csv https://raw.githubusercontent.com/nytimes/covid-19-data/master/us-states.csv
+\end{lstlisting}
+
+\instr
+\begin{choices}
+\begin{choicesrc}
+\item \texttt{-L} is the command.
+\end{choicesrc}
+\begin{choicesrc}
+\titem \texttt{-L} and \texttt{-o} are options (also called flags).
+\end{choicesrc}
+\begin{choicesrc}
+\titem The web address (the URL) is an argument: it tells \lstinline[style=sh]!curl! what to act on.
+\end{choicesrc}
+\begin{choicesrc}
+\item The web address (the URL) is an option.
+\end{choicesrc}
+\begin{choicesrc}
+\item The spaces do not matter: \lstinline[style=sh]!curl-L-ostates.csv! followed by the URL does the same thing.
+\end{choicesrc}
+\begin{choiceexpl}
+is false because the shell splits a line into words at the spaces, so it would look for a single command literally named \texttt{curl-L-ostates.csv}.
+\end{choiceexpl}
+\end{choices}
+
+\iftoggle{solutions}{\inred{
+A command has three parts: the command itself (here \texttt{curl}, the first word), options that change its behavior, and arguments that tell it what to act on. \choiceexplanations
+}}{~\spc{0.5}}
+\end{questionsrc}
+
+\begin{questionsrc}
+\subquestionwithpoints{2} You are logged in as user \texttt{student}, whose home directory is \texttt{/home/student}. The directory \texttt{/home/student/projects/hw2} exists and you are currently in \texttt{/usr/bin}. What is printed when you run the following commands, one after the other?
+
+\begin{lstlisting}[style=sh]
+cd /
+cd var
+cd log
+cd ~
+cd projects
+cd hw2
+pwd
+\end{lstlisting}
+
+\iftoggle{solutions}{\inred{
+\outbox{\texttt{/home/student/projects/hw2}}\\
+First \texttt{cd /} goes to the root, and then the next two commands go to \texttt{/var/log}. \texttt{cd \textasciitilde} then goes to the home directory \texttt{/home/student}. \texttt{projects} and \texttt{hw2} are relative paths, so they are looked up from wherever you are now, which is \texttt{/home/student}. Everything before \texttt{cd \textasciitilde}, including the starting directory \texttt{/usr/bin}, has no effect on the answer.
+}}{~\spc{2}}
+\end{questionsrc}
+
+\begin{questionsrc}
+\subquestionwithpoints{5} The working directory contains exactly these six files (and nothing else):
+
+\begin{lstlisting}[style=out]
+data.csv   old.csv   part_1.txt   part_2.txt   part_10.txt   .secret.csv
+\end{lstlisting}
+
+\instr
+\begin{choices}
+\begin{choicesrc}
+\item \lstinline[style=sh]!ls *.csv! lists \texttt{.secret.csv}.
+\end{choicesrc}
+\begin{choiceexpl}
+is false because wildcards never match names that begin with a dot unless you type the dot yourself.
+\end{choiceexpl}
+\begin{choicesrc}
+\titem \lstinline[style=sh]!ls part_?.txt! lists \texttt{part\_1.txt} and \texttt{part\_2.txt} and nothing else.
+\end{choicesrc}
+\begin{choiceexpl}
+\texttt{?} is exactly one character, so \texttt{part\_10.txt} is excluded.
+\end{choiceexpl}
+\begin{choicesrc}
+\titem \lstinline[style=sh]@ls part_[!1]*@ lists \texttt{part\_2.txt} and nothing else.
+\end{choicesrc}
+\begin{choiceexpl}
+\texttt{[!1]} is one character that is not \texttt{1}, so \texttt{part\_1.txt} and \texttt{part\_10.txt} are excluded.
+\end{choiceexpl}
+\begin{choicesrc}
+\item \lstinline[style=sh]!ls part_[0-9].txt! lists all three \texttt{part} files.
+\end{choicesrc}
+\begin{choiceexpl}
+is false because \texttt{[0-9]} is exactly one character from the range, so \texttt{part\_10.txt} (two digits) is excluded.
+\end{choiceexpl}
+\begin{choicesrc}
+\titem \lstinline[style=sh]!rm part_*.txt! deletes \texttt{part\_10.txt}.
+\end{choicesrc}
+\begin{choiceexpl}
+\texttt{*} matches any number of characters, including \texttt{10}.
+\end{choiceexpl}
+\end{choices}
+
+\iftoggle{solutions}{\inred{
+\choiceexplanations
+}}{~\spc{0.5}}
+\end{questionsrc}
+
+\begin{questionsrc}
+\subquestionwithpoints{5} The file \texttt{f.txt} does not exist yet. Consider the following commands.
+
+\begin{lstlisting}[style=sh]
+echo "a" >> f.txt
+echo "b" > f.txt
+echo "c" >> f.txt
+echo "d" >> f.txt
+cat f.txt
+\end{lstlisting}
+
+\instr
+\begin{choices}
+\begin{choicesrc}
+\item \lstinline[style=sh]!cat f.txt! prints exactly two lines.
+\end{choicesrc}
+\begin{choicesrc}
+\titem The first line printed is \texttt{b}.
+\end{choicesrc}
+\begin{choicesrc}
+\titem The last line printed is \texttt{d}.
+\end{choicesrc}
+\begin{choicesrc}
+\titem If the second line used \texttt{>>} instead of \texttt{>}, \lstinline[style=sh]!cat f.txt! would print four lines.
+\end{choicesrc}
+\begin{choicesrc}
+\item \texttt{>} appends to the end of the file.
+\end{choicesrc}
+\end{choices}
+
+\iftoggle{solutions}{\inred{
+\texttt{cat f.txt} prints \texttt{b}, \texttt{c} then \texttt{d}: the first \texttt{>>} creates the file (it did not exist), the second line's \texttt{>} replaces the whole file (erasing \texttt{a}), and \texttt{>>} appends to the end of the file.
+}}{~\spc{0.5}}
+\end{questionsrc}
+
+\begin{questionsrc}
+\subquestionwithpoints{5} The directory \texttt{/nonexistent} does not exist. Consider the two commands below, run one after the other.
+
+\begin{lstlisting}[style=sh]
+touch toy.csv
+ls /nonexistent toy.csv 2> err.txt
+\end{lstlisting}
+
+\instr
+\begin{choices}
+\begin{choicesrc}
+\item Nothing is printed to the screen.
+\end{choicesrc}
+\begin{choicesrc}
+\titem \texttt{toy.csv} is printed to the screen.
+\end{choicesrc}
+\begin{choicesrc}
+\item \texttt{err.txt} is empty because the error message is printed to the screen.
+\end{choicesrc}
+\begin{choicesrc}
+\titem \texttt{err.txt} contains an error message about \texttt{/nonexistent}.
+\end{choicesrc}
+\begin{choicesrc}
+\item \texttt{2> err.txt} sends both the result and the error message to \texttt{err.txt}.
+\end{choicesrc}
+\end{choices}
+
+\iftoggle{solutions}{\inred{
+\texttt{touch} creates \texttt{toy.csv} (empty) if it does not exist yet, so \texttt{ls} finds it. \texttt{2>} redirects only stderr (channel 2), so the error message such as \texttt{ls: cannot access\ldots} or \texttt{ls: \ldots{} No such file or directory} goes to \texttt{err.txt}. stdout (channel 1) is not redirected, so the result \texttt{toy.csv} is printed to the screen.
+}}{~\spc{0.5}}
+\end{questionsrc}
+
+\begin{questionsrc}
+\subquestionwithpoints{4} The file \texttt{s.sh} contains the following script. The working directory also contains \texttt{toy.csv} but not \texttt{covid.csv}. Write down exactly what is printed when you run \lstinline[style=sh, deletekeywords={cat}]!bash s.sh big data-the-class-cat 52002 fall!.
+
+\begin{lstlisting}[style=sh]
+#!/usr/bin/env bash
+city="Jerusalem"
+echo "Shalom, $city"
+echo "I got $# arguments; the second is $2"
+for i in x y z; do
+  echo "step $i"
+done
+if [ -f covid.csv ]; then
+  echo "found"
+else
+  echo "missing"
+fi
+\end{lstlisting}
+
+\iftoggle{solutions}{\inred{
+\outbox{\texttt{Shalom, Jerusalem}\\
+\texttt{I got 4 arguments; the second is data-the-class-cat}\\
+\texttt{step x}\\
+\texttt{step y}\\
+\texttt{step z}\\
+\texttt{missing}}\\
+Variables are replaced inside double quotes; \texttt{\$\#} counts the arguments and \texttt{\$2} is the second one; \texttt{[ -f covid.csv ]} is false because the file does not exist.
+}}{~\spc{5}}
+
+\subquestionwithpoints{4} The first line of \texttt{s.sh}, \lstinline[style=sh]@#!/usr/bin/env bash@, is called the shebang line.
+
+\instr
+\begin{choices}
+\begin{choicesrc}
+\titem When you run \lstinline[style=sh]!./s.sh!, the system reads this line to decide which program runs the file.
+\end{choicesrc}
+\begin{choicesrc}
+\titem The shebang line must be the very first line of the file.
+\end{choicesrc}
+\begin{choiceexpl}
+the shebang must be the very first line of the file, with no blank line or space before it.
+\end{choiceexpl}
+\begin{choicesrc}
+\item Because of the shebang line, \lstinline[style=sh]!./s.sh! works without ever running \lstinline[style=sh]!chmod!.
+\end{choicesrc}
+\begin{choiceexpl}
+is false because the shebang only names the program that runs the file; you still need the \texttt{x} permission (\texttt{chmod +x s.sh}) to run \lstinline[style=sh]!./s.sh!.
+\end{choiceexpl}
+\begin{choicesrc}
+\item When you run \lstinline[style=sh]!bash s.sh!, the script fails without the shebang line.
+\end{choicesrc}
+\begin{choiceexpl}
+is false because you already chose the program yourself (\texttt{bash}), and \texttt{bash} skips the line because it starts with \texttt{\#}. The shebang matters only when you run the file directly, as \lstinline[style=sh]!./s.sh!.
+\end{choiceexpl}
+\end{choices}
+
+\iftoggle{solutions}{\inred{
+\choiceexplanations
+}}{~\spc{0.5}}
+
+\subquestionwithpoints{3} Running \lstinline[style=sh]!ls -l s.sh! shows \texttt{-r-{}-r-{}-r-{}-} (ignore characters 5--7, the group's permissions, here and in the next question). Why does \lstinline[style=sh]!./s.sh! fail with \texttt{Permission denied} while \lstinline[style=sh]!bash s.sh! works?
+
+\iftoggle{solutions}{\inred{
+Nobody has the \texttt{x} (execute) permission, so the file cannot be run as a program. \texttt{bash s.sh} runs the program \texttt{bash}, which only needs to \textit{read} the file, and the owner has \texttt{r}.
+}}{~\spc{3.5}}
+
+\subquestionwithpoints{1} Which of the following commands, run once by the owner, let the owner then run \lstinline[style=sh]!./s.sh!? \instr
+\begin{choices}
+\begin{choicesrc}
+\titem \lstinline[style=sh]!chmod u+x s.sh!
+\end{choicesrc}
+\begin{choicesrc}
+\titem \lstinline[style=sh]!chmod +x s.sh!
+\end{choicesrc}
+\begin{choicesrc}
+\item \lstinline[style=sh]!chmod u-x s.sh!
+\end{choicesrc}
+\begin{choiceexpl}
+removes it instead of adding it.
+\end{choiceexpl}
+\end{choices}
+
+\iftoggle{solutions}{\inred{
+The owner needs the \texttt{x} permission. \choiceexplanations
+}}{~\spc{0.5}}
+\end{questionsrc}
+
+\printquestions
+\end{enumerate}
+\end{problemsrc}
+
+\begin{problemsrc}{2}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\problem This problem is about processing data in the shell. It uses \texttt{toy.csv}, printed on its own page at the front of the exam.
+
+\begin{enumerate}[(a)]
+
+\begin{questionsrc}
+\subquestionwithpoints{3} What does the following print?
+
+\begin{lstlisting}[style=sh]
+cut -d, -f2 toy.csv | uniq | wc -l
+\end{lstlisting}
+
+\iftoggle{solutions}{\inred{
+\outbox{\texttt{9}}\\
+\texttt{uniq} only removes repeated \textit{neighboring} lines. The column reads \texttt{county, Fresno, Alameda, Fresno, Alameda, Kern, Franklin, Franklin, Cuyahoga, Unknown}. The two \texttt{Fresno} lines (and the two \texttt{Alameda} lines) are not neighbors, so \texttt{uniq} keeps both, but the two \texttt{Franklin} lines are neighbors, so \texttt{uniq} keeps only one (even though they are counties of different states): \texttt{county, Fresno, Alameda, Fresno, Alameda, Kern, Franklin, Cuyahoga, Unknown}. (The count includes the header line \texttt{county}.)
+}}{~\spc{2}}
+\subquestionwithpoints{3} What does the following print?
+
+\begin{lstlisting}[style=sh]
+cut -d, -f2 toy.csv | sort -u | wc -l
+\end{lstlisting}
+
+\iftoggle{solutions}{\inred{
+\outbox{\texttt{7}}\\
+\texttt{sort -u} sorts first, so all the copies end up together and each of the seven values \texttt{Alameda}, \texttt{Cuyahoga}, \texttt{Franklin}, \texttt{Fresno}, \texttt{Kern}, \texttt{Unknown} and \texttt{county} is kept once. \texttt{uniq} in the previous question only removed neighboring repeats, so it counted \texttt{Fresno} and \texttt{Alameda} twice each. (The count includes the header line \texttt{county}.)
+}}{~\spc{2}}
+\end{questionsrc}
+
+\begin{questionsrc}
+\subquestionwithpoints{2} What does \lstinline[style=sh]!grep ',Ohio,' toy.csv | wc -l! print?
+
+\iftoggle{solutions}{\inred{
+\outbox{\texttt{2}}\\
+The two Ohio rows (Franklin and Cuyahoga). The header line does not contain \texttt{,Ohio,}, so it is not counted.
+}}{~\spc{2}}
+\end{questionsrc}
+
+\begin{questionsrc}
+\subquestionwithpoints{3} What does the following print?
+
+\begin{lstlisting}[style=sh]
+awk -F, 'NR>1 && $3=="California" {s+=$4; n++} END {print s}' toy.csv
+\end{lstlisting}
+
+\iftoggle{solutions}{\inred{
+\outbox{\texttt{970}}\\
+The sum of the California \texttt{cases}, $300 + 120 + 340 + 150 + 60$. (\texttt{n} is counted but never printed.)
+}}{~\spc{2}}
+\end{questionsrc}
+
+\begin{questionsrc}
+\subquestionwithpoints{2} What does the following print?
+
+\begin{lstlisting}[style=sh]
+sed -n '3,4p' toy.csv | sed 's/California/CA/'
+\end{lstlisting}
+
+\iftoggle{solutions}{\inred{
+\outbox{\texttt{2020-12-30,Alameda,CA,120,2}\\
+\texttt{2020-12-31,Fresno,CA,340,8}}\\
+Line 1 is the header, so lines 3 and 4 are the second and third rows of data.
+}}{~\spc{2}}
+\end{questionsrc}
+
+\begin{questionsrc}
+\truefalsesubquestionwithpoints{6} \instr
+\begin{choices}
+\begin{choicesrc}
+\titem \lstinline[style=sh]!kill -9 1234! stops process 1234 in a way the program cannot refuse.
+\end{choicesrc}
+\begin{choicesrc}
+\titem \lstinline[style=sh]!kill 1234! (without \texttt{-9}) gives the program a chance to clean up (close files, remove temporary data) before it stops.
+\end{choicesrc}
+\begin{choicesrc}
+\item Pressing Ctrl+C in a terminal stops every program you started in the background of that terminal with \texttt{\&}.
+\end{choicesrc}
+\begin{choiceexpl}
+Ctrl+C only stops the program running in the foreground.
+\end{choiceexpl}
+\begin{choicesrc}
+\titem \lstinline[style=sh]!jobs! lists the jobs you started with \texttt{\&} in the terminal you type it in.
+\end{choicesrc}
+\begin{choicesrc}
+\item A job started with \lstinline[style=sh]!nohup ./job.sh > out.log 2>&1 &! stops when you close the terminal you started it from.
+\end{choicesrc}
+\begin{choiceexpl}
+that is exactly what \texttt{nohup} prevents: the job keeps running after the terminal closes.
+\end{choiceexpl}
+\begin{choicesrc}
+\item After you detach from a \texttt{tmux} session (Ctrl+B, then d), the programs running inside it pause until you reattach.
+\end{choicesrc}
+\begin{choiceexpl}
+the session and its programs keep running while you are detached.
+\end{choiceexpl}
+\end{choices}
+
+\iftoggle{solutions}{\inred{
+\choiceexplanations
+}}{~\spc{0.5}}
+\end{questionsrc}
+
+\printquestions
+\end{enumerate}
+\end{problemsrc}
+
+\begin{problemsrc}{3}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\problem This problem is about compression, file formats, data types and Parquet.
+
+\begin{enumerate}[(a)]
+
+\begin{questionsrc}
+\truefalsesubquestionwithpoints{6} \instr
+\begin{choices}
+\begin{choicesrc}
+\titem On its own, the \lstinline[style=sh]!tar! program bundles many files into one file but does not compress them.
+\end{choicesrc}
+\begin{choiceexpl}
+\texttt{tar} only bundles files into one stream; it compresses only when you also ask for a compressor such as \texttt{gzip}.
+\end{choiceexpl}
+\begin{choicesrc}
+\item After \lstinline[style=sh]!tar! packs a folder into an archive, the original folder is deleted.
+\end{choicesrc}
+\begin{choiceexpl}
+\texttt{tar} leaves the original folder in place.
+\end{choiceexpl}
+\begin{choicesrc}
+\titem A file with extension \texttt{.tar.gz} is most likely a \lstinline[style=sh]!tar! archive that was then compressed with \lstinline[style=sh]!gzip!.
+\end{choicesrc}
+\begin{choicesrc}
+\titem \lstinline[style=sh]!zcat big.csv.gz | head! prints the first lines without decompressing the whole file.
+\end{choicesrc}
+\begin{choiceexpl}
+the z-tools decompress as a stream, so \texttt{head} returns immediately.
+\end{choiceexpl}
+\begin{choicesrc}
+\item To send data to someone when you do not know which tools they have nor what flavor or linux (or macOS) they're running, \texttt{xz} is the safest choice.
+\end{choicesrc}
+\begin{choiceexpl}
+\texttt{gzip} is the safest choice because it is installed nearly everywhere; \texttt{xz} makes smaller files but is less universal.
+\end{choiceexpl}
+\begin{choicesrc}
+\titem Compared with \lstinline[style=sh]!gzip!, \texttt{zstd} compresses faster \textit{and} produces a smaller file.
+\end{choicesrc}
+\begin{choiceexpl}
+on \texttt{covid.csv}, \texttt{zstd} takes 0.2\,s and makes 4.5\,MB, while \texttt{gzip} takes 1.9\,s and makes 8.9\,MB; that is why \texttt{zstd} is the choice for compressing your own data.
+\end{choiceexpl}
+\end{choices}
+
+\iftoggle{solutions}{\inred{
+\choiceexplanations
+}}{~\spc{0.5}}
+\end{questionsrc}
+
+\begin{questionsrc}
+\truefalsesubquestionwithpoints{6} \instr
+\begin{choices}
+\begin{choicesrc}
+\item Like a CSV file, a Parquet file leaves it to the reader to guess the type of each column.
+\end{choicesrc}
+\begin{choiceexpl}
+a Parquet file stores the type of each column inside it, so a reader does not have to guess.
+\end{choiceexpl}
+\begin{choicesrc}
+\item To answer a question about one of a table's eight columns, a Parquet reader must still read all eight columns in their entirety.
+\end{choicesrc}
+\begin{choiceexpl}
+Parquet stores data column by column, so the reader skips the other seven.
+\end{choiceexpl}
+\begin{choicesrc}
+\titem Changing a single value in an existing Parquet file means rewriting the file.
+\end{choicesrc}
+\begin{choiceexpl}
+Parquet is write-once.
+\end{choiceexpl}
+\begin{choicesrc}
+\titem A Parquet file stores the rows in groups (row groups), and each group records the smallest and largest value of every column.
+\end{choicesrc}
+\begin{choiceexpl}
+these minimums and maximums let a reader skip row groups that cannot contain a match.
+\end{choiceexpl}
+\begin{choicesrc}
+\titem If the program writing a Parquet file crashes halfway, the file cannot be read at all.
+\end{choicesrc}
+\begin{choiceexpl}
+the footer (the metadata saying where everything is) is written last, so a file without it is unreadable (\qu{magic bytes not found in footer}).
+\end{choiceexpl}
+\begin{choicesrc}
+\item A Parquet file can be told to refuse a negative value in a \texttt{cases} column.
+\end{choicesrc}
+\begin{choiceexpl}
+Parquet has types but no rules; a database can enforce rules.
+\end{choiceexpl}
+\end{choices}
+
+\iftoggle{solutions}{\inred{
+\choiceexplanations
+}}{~\spc{0.5}}
+\end{questionsrc}
+
+\begin{questionsrc}
+\subquestionwithpoints{6} A hospital keeps a table with one row per patient. Its columns are:
+
+\begin{itemize}
+\item \texttt{phone}: the patient's ten-digit Israeli mobile phone number, e.g.\ \texttt{0521234567};
+\item \texttt{temperature\_c}: the patient's body temperature on arrival, in degrees Celsius;
+\item \texttt{ward}: the ward the patient is in, e.g.\ \texttt{Cardiology}, \texttt{Oncology} or \texttt{Pediatrics};
+\item \texttt{weight\_kg}: the patient's weight, in kilograms;
+\item \texttt{pain\_level}: the pain the patient reports, which is \texttt{none}, \texttt{mild}, \texttt{moderate} or \texttt{severe};
+\item \texttt{previous\_visits}: the number of times the patient has been to the hospital before.
+\end{itemize}
+
+\noindent For each column, give its statistical type (nominal, ordinal, interval, ratio discrete or ratio continuous) in the table below.
+
+\noindent{\renewcommand{\arraystretch}{1.8}%
+\begin{tabular}{|p{3.2cm}|p{\dimexpr\linewidth-3.2cm-4\tabcolsep-3\arrayrulewidth\relax}|}
+\hline
+\textbf{column} & \textbf{statistical type} \\ \hline\hline
+\texttt{phone} & \anstext{nominal} \\ \hline
+\texttt{temperature\_c} & \anstext{interval} \\ \hline
+\texttt{ward} & \anstext{nominal} \\ \hline
+\texttt{weight\_kg} & \anstext{ratio, continuous} \\ \hline
+\texttt{pain\_level} & \anstext{ordinal} \\ \hline
+\texttt{previous\_visits} & \anstext{ratio, discrete} \\ \hline
+\end{tabular}}
+
+\iftoggle{solutions}{\inred{
+\texttt{phone} is a label made of digits. \texttt{temperature\_c}: differences make sense, ratios do not (40\textdegree C is not \qu{twice as hot} as 20\textdegree C, because 0\textdegree C is not \qu{no heat}). \texttt{ward} is categories with no order. \texttt{pain\_level}: the levels have an order, but the gaps between them are not equal amounts. \texttt{previous\_visits} is a count.
+}}{}
+
+\subquestionwithpoints{3} In the hospital's table of the previous question, which storage type would you pick for \texttt{phone} instead of integer and why?
+
+\iftoggle{solutions}{\inred{
+Text. It is a label made of digits, not a quantity:
+\begin{itemize}
+\item Stored as an integer, \texttt{0521234567} silently becomes \texttt{521234567}.
+\item Arithmetic on it (e.g.\ its mean) is meaningless, so using text will block such illegal operations.
+\end{itemize}
+Either reason will receive full credit. Grading: 1 point for \qu{text} and 2 points for a valid reason.
+}}{~\spc{4}}
+\end{questionsrc}
+
+\begin{questionsrc}
+\subquestionwithpoints{1} Which format is best for this task? Storing a large table that analysts will query many times, each time looking at only a few of its columns. Circle the \textbf{one} correct answer.
+\begin{choices}
+\begin{choicesrc}
+\item CSV
+\end{choicesrc}
+\begin{choicesrc}
+\item CSV compressed with \texttt{xz}
+\end{choicesrc}
+\begin{choicesrc}
+\item JSON
+\end{choicesrc}
+\begin{choicesrc}
+\titem Parquet
+\end{choicesrc}
+\end{choices}
+\subquestionwithpoints{1} Which format is best for this task? Archiving a table for years in as little space as possible. Circle the \textbf{one} correct answer.
+\begin{choices}
+\begin{choicesrc}
+\item CSV
+\end{choicesrc}
+\begin{choicesrc}
+\titem CSV compressed with \texttt{xz}
+\end{choicesrc}
+\begin{choicesrc}
+\item JSON
+\end{choicesrc}
+\begin{choicesrc}
+\item Parquet
+\end{choicesrc}
+\end{choices}
+\end{questionsrc}
+
+\begin{questionsrc}
+\subquestionwithpoints{3} Here is one record in XML:
+
+\begin{lstlisting}[style=out]
+<record>
+  <state>Idaho</state>
+  <county>Franklin</county>
+  <deaths><death>1</death><death>2</death><death>3</death><death>3</death></deaths>
+</record>
+\end{lstlisting}
+
+\noindent Format it in JSON.
+
+\iftoggle{solutions}{\inred{
+\texttt{\{"state": "Idaho", "county": "Franklin", "deaths": [1, 2, 3, 3]\}}
+}}{~\spc{8}}
+
+\subquestionwithpoints{4} Format the XML record of the previous question in CSV that does not drop any data. Hint: there are two acceptable answers.
+
+\iftoggle{solutions}{\inred{
+Either one row per item:\\
+\outbox{\texttt{state,county,death}\\
+\texttt{Idaho,Franklin,1}\\
+\texttt{Idaho,Franklin,2}\\
+\texttt{Idaho,Franklin,3}\\
+\texttt{Idaho,Franklin,3}}\\[0.5em]
+or one row with one column per item:\\
+\outbox{\texttt{state,county,death\_1,death\_2,death\_3,death\_4}\\
+\texttt{Idaho,Franklin,1,2,3,3}}\\
+CSV is flat and has no lists, so the list must be spread out over rows (repeating \texttt{state} and \texttt{county}) or over columns. Both 3s must stay.
+}}{~\spc{8}}
+\end{questionsrc}
+
+\printquestions
+\end{enumerate}
+\end{problemsrc}
+
+\begin{problemsrc}{4}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\problem This problem is about working on remote machines.
+
+\begin{enumerate}[(a)]
+
+\begin{questionsrc}
+\truefalsesubquestionwithpoints{3} Imagine you are ssh'ing as user \texttt{student} into a server at Amazon called \texttt{aws-2-frankfurt.amazon.com}. \instr
+\begin{choices}
+\begin{choicesrc}
+\item After the command below and successfully connecting, the commands you type still run on your own computer; only their output comes from \texttt{aws-2-frankfurt.amazon.com}.
+\begin{lstlisting}[style=sh]
+ssh student@aws-2-frankfurt.amazon.com
+\end{lstlisting}
+\end{choicesrc}
+\begin{choiceexpl}
+the commands run on the remote machine.
+\end{choiceexpl}
+\begin{choicesrc}
+\titem The command below, run on your own computer, downloads \texttt{covid.csv} from your home folder on \texttt{aws-2-frankfurt.amazon.com} into the current working directory on your computer.
+\begin{lstlisting}[style=sh]
+rsync -av student@aws-2-frankfurt.amazon.com:~/covid.csv .
+\end{lstlisting}
+\end{choicesrc}
+\begin{choiceexpl}
+the remote location comes first, so the file is copied from the server to your computer.
+\end{choiceexpl}
+\begin{choicesrc}
+\item A second \lstinline[style=sh]!rsync! (like the \lstinline[style=sh]!rsync! command in this question) of a large folder that has not changed copies all of it again.
+\end{choicesrc}
+\begin{choiceexpl}
+\texttt{rsync} sends only what is missing or changed, so the second run finishes almost immediately.
+\end{choiceexpl}
+\end{choices}
+
+\iftoggle{solutions}{\inred{
+\choiceexplanations
+}}{~\spc{0.5}}
+\end{questionsrc}
+
+\printquestions
+\end{enumerate}
+\end{problemsrc}
+
+\begin{problemsrc}{5}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\problem This problem is about getting started with PostgreSQL.
+
+\begin{enumerate}[(a)]
+
+\begin{questionsrc}
+\truefalsesubquestionwithpoints{4} \instr
+\begin{choices}
+\begin{choicesrc}
+\titem \lstinline[style=sql]!'San Jose' LIKE 'San_%'! is true.
+\end{choicesrc}
+\begin{choiceexpl}
+\texttt{\_} matches any one character, including the space.
+\end{choiceexpl}
+\begin{choicesrc}
+\titem \lstinline[style=sql]!'SAN DIEGO' ILIKE 'San %'! is true.
+\end{choicesrc}
+\begin{choiceexpl}
+\texttt{ILIKE} ignores upper and lower case (\texttt{LIKE} would be false).
+\end{choiceexpl}
+\begin{choicesrc}
+\titem \lstinline[style=sql]!'02138' LIKE '0____'! is true.
+\end{choicesrc}
+\begin{choicesrc}
+\titem \lstinline[style=sql]!'San Diego' ~ 'Diego'! is true.
+\end{choicesrc}
+\begin{choiceexpl}
+a regular expression matches anywhere in the text unless it is anchored with \texttt{\^{}} and \texttt{\$}; \texttt{LIKE 'Diego'} would be false, because \texttt{LIKE} must match the whole text.
+\end{choiceexpl}
+\end{choices}
+
+\iftoggle{solutions}{\inred{
+\choiceexplanations
+}}{~\spc{0.5}}
+\end{questionsrc}
+
+\begin{questionsrc}
+\subquestionwithpoints{2} The table \texttt{covid} has $n$ rows, and there is no index on its \texttt{fips} column. Give the big-O runtime using notation with variable $n$, e.g.\ $O(n^2)$, of the query below, which returns the rows of Harris County, Texas. Assume there are 10 matching rows.
+\begin{lstlisting}[style=sql]
+SELECT * FROM covid WHERE fips = '48201';
+\end{lstlisting}
+
+\iftoggle{solutions}{\inred{
+$O(n)$: without an index, Postgres must read every row and check its \texttt{fips} (a full scan, like \texttt{awk} reading the whole file).
+}}{~\spc{2}}
+
+\subquestionwithpoints{2} You now run the two commands below, one after the other. Give the big-O runtime using notation with variable $n$, e.g.\ $O(n^2)$, of the second one.
+\begin{lstlisting}[style=sql]
+CREATE INDEX ON covid (fips);
+SELECT * FROM covid WHERE fips = '48201';
+\end{lstlisting}
+
+\iftoggle{solutions}{\inred{
+$O(\log n)$: the index is a sorted B-tree, so Postgres walks down its few levels to the first \texttt{'48201'} in $O(\log n)$ steps and then reads the 10 matching rows, a fixed number that does not grow with $n$. (In general, with $k$ matching rows it is $O(\log n + k)$.)
+}}{~\spc{2}}
+\end{questionsrc}
+
+\printquestions
+\end{enumerate}
+\end{problemsrc}
+
+\begin{problemsrc}{6}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\problem This problem is about SQL queries. Using the table \texttt{toy}, loaded from \texttt{toy.csv} (printed on its own page at the front of the exam), state the output of each query by filling in the blank table below the query, which has one cell for each value of the output. The first row of output table is the \textit{header row}: the names of the columns, as \texttt{psql} prints them. Sometimes a column name in the header row is already filled in for you. If it is not, you need to fill it in yourself as the knowing the name of the column is part of what is being tested. Write \lstinline[style=sql]!NULL! for a missing value, even though Postgres may not actually output that (\texttt{psql} shows a missing value as an empty cell). The order of rows does not matter unless there is an \lstinline[style=sql]!ORDER BY!. If a query fails, say why. Hint: in Postgres, as in standard SQL, every aggregate function (except \lstinline[style=sql]!count(*)!) skips \lstinline[style=sql]!NULL! inputs.
+
+\begin{enumerate}[(a)]
+
+\begin{questionsrc}
+\subquestionwithpoints{3} State the output.
+\begin{lstlisting}[style=sql]
+SELECT count(*), count(deaths), count(DISTINCT county), count(DISTINCT (state, county))
+  FROM toy;
+\end{lstlisting}
+
+\begin{anstable}{4}{2.5cm}
+\hd{count} & \hd{count} & \hd{count} & \hd{count} \\ \hline\hline
+\ans{9} & \ans{8} & \ans{6} & \ans{7} \\ \hline
+\end{anstable}
+
+\iftoggle{solutions}{\inred{
+\texttt{count(deaths)} skips the \texttt{NULL}; county names alone count the two Franklins once; the (state, county) tuple counts them separately.
+}}{}
+\end{questionsrc}
+
+\begin{questionsrc}
+\subquestionwithpoints{3} State the output.
+\begin{lstlisting}[style=sql]
+SELECT state, sum(cases) AS total
+  FROM toy
+  WHERE date = '2020-12-31'
+  GROUP BY state
+  HAVING sum(cases) >= 40
+  ORDER BY total DESC;
+\end{lstlisting}
+
+\begin{anstable}{2}{3cm}
+\ans{state} & \ans{total} \\ \hline\hline
+\ans{California} & \ans{550} \\ \hline
+\ans{Ohio} & \ans{100} \\ \hline
+\ans{Idaho} & \ans{40} \\ \hline
+\end{anstable}
+
+\iftoggle{solutions}{\inred{
+\texttt{WHERE} keeps the seven 2020-12-31 rows, \texttt{GROUP BY} makes four groups, and \texttt{HAVING} drops Nevada, whose total is 0. Idaho is kept because $40 \geq 40$.
+}}{}
+\end{questionsrc}
+
+\begin{questionsrc}
+\subquestionwithpoints{3} State the output.
+\begin{lstlisting}[style=sql]
+SELECT round(avg(deaths), 2), round(avg(coalesce(deaths, 0)), 2)
+  FROM toy
+  WHERE date = '2020-12-31';
+\end{lstlisting}
+
+\begin{anstable}{2}{3cm}
+\hd{round} & \hd{round} \\ \hline\hline
+\ans{3.50} & \ans{3.00} \\ \hline
+\end{anstable}
+
+\iftoggle{solutions}{\inred{
+\texttt{avg} skips the \texttt{NULL}: $21/6 = 3.5$; \texttt{coalesce} turns it into 0: $21/7 = 3$.
+}}{~\spc{1}}
+
+\subquestionwithpoints{1} In the previous question, if the missing value means \qu{unknown}, which of the two numbers is the right average?
+
+\iftoggle{solutions}{\inred{
+3.50. A missing number is not a zero, so it should be left out of the average rather than counted as 0.
+}}{~\spc{2}}
+\end{questionsrc}
+
+\begin{questionsrc}
+\subquestionwithpoints{3} State the output.
+\begin{lstlisting}[style=sql]
+SELECT sum(deaths)
+  FROM (SELECT deaths FROM toy WHERE state = 'Ohio'
+        UNION
+        SELECT deaths FROM toy WHERE state = 'Idaho') AS t;
+\end{lstlisting}
+
+\begin{anstable}{1}{3cm}
+\hd{sum} \\ \hline\hline
+\ans{4} \\ \hline
+\end{anstable}
+
+\iftoggle{solutions}{\inred{
+Ohio gives the values 3 and 1, and Idaho gives 3. \texttt{UNION} removes repeated rows, so the second 3 (a real, different row) is lost.
+}}{}
+\end{questionsrc}
+
+\begin{questionsrc}
+\subquestionwithpoints{3} State the output.
+\begin{lstlisting}[style=sql]
+SELECT county, state
+  FROM toy
+  WHERE date = '2020-12-31'
+    AND cases > (SELECT avg(cases) FROM toy WHERE state = 'Ohio');
+\end{lstlisting}
+
+\begin{anstable}{2}{3cm}
+\ans{county} & \ans{state} \\ \hline\hline
+\ans{Fresno} & \ans{California} \\ \hline
+\ans{Alameda} & \ans{California} \\ \hline
+\ans{Kern} & \ans{California} \\ \hline
+\ans{Franklin} & \ans{Ohio} \\ \hline
+\end{anstable}
+
+\iftoggle{solutions}{\inred{
+The inner (scalar) query runs once and returns the Ohio average, $(80 + 20)/2 = 50$; of the 2020-12-31 rows, only 340, 150, 60 and 80 are above it.
+}}{}
+\end{questionsrc}
+
+\begin{questionsrc}
+\subquestionwithpoints{4} State the output. Hint: \lstinline[style=sql]!lag! returns \lstinline[style=sql]!NULL! if there is no previous row, and subtracting \lstinline[style=sql]!NULL! from a number yields \lstinline[style=sql]!NULL!.
+\begin{lstlisting}[style=sql]
+SELECT county, date,
+       cases - lag(cases) OVER (PARTITION BY state, county ORDER BY date) AS new_cases
+  FROM toy
+  WHERE state = 'California'
+  ORDER BY county, date;
+\end{lstlisting}
+
+\begin{anstable}{3}{3cm}
+\ans{county} & \ans{date} & \ans{new\_cases} \\ \hline\hline
+\ans{Alameda} & \ans{2020-12-30} & \ans{NULL} \\ \hline
+\ans{Alameda} & \ans{2020-12-31} & \ans{30} \\ \hline
+\ans{Fresno} & \ans{2020-12-30} & \ans{NULL} \\ \hline
+\ans{Fresno} & \ans{2020-12-31} & \ans{40} \\ \hline
+\ans{Kern} & \ans{2020-12-31} & \ans{NULL} \\ \hline
+\end{anstable}
+
+\iftoggle{solutions}{\inred{
+\texttt{lag} looks at the previous row of the same county; the first day of each county has no previous row, so it is \texttt{NULL}. Kern has only one row, so its only row is \texttt{NULL}.
+}}{}
+\end{questionsrc}
+
+\begin{questionsrc}
+\subquestionwithpoints{3} Explain why the query below fails.
+\begin{lstlisting}[style=sql]
+SELECT state FROM toy WHERE cases = (SELECT cases FROM toy WHERE county = 'Franklin');
+\end{lstlisting}
+
+\iftoggle{solutions}{\inred{
+After \texttt{=} the subquery must return one value, but it returns 2 rows, one for the Franklin of Ohio and one for the Franklin of Idaho (\texttt{more than one row returned by a subquery}).
+}}{~\spc{3.5}}
+\end{questionsrc}
+
+\begin{questionsrc}
+\subquestionwithpoints{4} State the output of the last line, and explain it.
+\begin{lstlisting}[style=sql]
+BEGIN;
+UPDATE toy SET deaths = deaths + 10 WHERE county = 'Kern';
+UPDATE toy SET deaths = 'unknown' WHERE county = 'Alameda';
+COMMIT;
+SELECT deaths FROM toy WHERE county = 'Kern';
+\end{lstlisting}
+
+\begin{anstable}{1}{3cm}
+\ans{deaths} \\ \hline\hline
+\ans{1} \\ \hline
+\end{anstable}
+
+\iftoggle{solutions}{\inred{
+The second \texttt{UPDATE} fails (\texttt{'unknown'} is not an integer), which aborts the transaction, and Postgres answers the \texttt{COMMIT} with a \texttt{ROLLBACK}. A transaction is all or nothing (atomic), so the first \texttt{UPDATE} is undone too.
+}}{~\spc{3.5}}
+\end{questionsrc}
+
+\begin{questionsrc}
+\truefalsesubquestionwithpoints{3} The query below returns, for each state, the county with the most cases on 2020-12-31, together with its cases.
+\begin{lstlisting}[style=sql]
+SELECT state, county, cases
+  FROM (SELECT state, county, cases,
+               row_number() OVER (PARTITION BY state ORDER BY cases DESC) AS r
+          FROM toy
+          WHERE date = '2020-12-31') AS t
+  WHERE r = 1
+  ORDER BY state;
+\end{lstlisting}
+
+\instr
+\begin{choices}
+\begin{choicesrc}
+\item It returns one row for each county: 7 rows.
+\end{choicesrc}
+\begin{choiceexpl}
+it returns one row for each state: 4 rows (Fresno for California, Franklin for Idaho, Unknown for Nevada, Franklin for Ohio).
+\end{choiceexpl}
+\begin{choicesrc}
+\item If two counties of the same state tied for the most cases, \lstinline[style=sql]!rank()! would keep only one of them, while \lstinline[style=sql]!row_number()! would keep both.
+\end{choicesrc}
+\begin{choiceexpl}
+it is the other way round: \texttt{row\_number()} gives tied rows different numbers, so only one gets 1, while \texttt{rank()} gives both rank 1.
+\end{choiceexpl}
+\begin{choicesrc}
+\titem Unlike \lstinline[style=sql]!GROUP BY state!, this query can show the county with the most cases, not only the state and its maximum.
+\end{choicesrc}
+\begin{choiceexpl}
+\texttt{GROUP BY state} collapses each state to one row and loses the county, while the window function keeps every row, so the county can be shown.
+\end{choiceexpl}
+\end{choices}
+
+\iftoggle{solutions}{\inred{
+\choiceexplanations
+}}{~\spc{0.5}}
+\end{questionsrc}
+
+\printquestions
+\end{enumerate}
+\end{problemsrc}
+
+\begin{problemsrc}{7}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\problem This problem is about \lstinline[style=sh]!awk! versus Postgres, indexes, changing tables, dates and how Postgres stores data.
+
+\begin{enumerate}[(a)]
+
+\begin{questionsrc}
+\truefalsesubquestionwithpoints{5} You have a large CSV file of the covid data and must choose between analyzing it with \lstinline[style=sh]!awk! and loading it into Postgres. \instr
+\begin{choices}[3] %another seed, so that form A does not leave choices in their written places
+\begin{choicesrc}
+\titem \lstinline[style=sh]!awk! reads the file one line at a time and keeps only what its program stores, such as a running total, so it never needs to load the whole file.
+\end{choicesrc}
+\begin{choicesrc}
+\item When \lstinline[style=sh]!awk! sums a column, the memory it uses grows with the number of rows in the file.
+\end{choicesrc}
+\begin{choiceexpl}
+it keeps only the running total, so its memory stays the same whether the file has a thousand rows or a billion.
+\end{choiceexpl}
+\begin{choicesrc}
+\item In \lstinline[style=sh]!awk!, \texttt{2020-12-31} is a date, so \lstinline[style=sh]!awk! can directly compute the date 7 days earlier.
+\end{choicesrc}
+\begin{choiceexpl}
+to \texttt{awk} a date is just text; date arithmetic needs the shell's \texttt{date} command (or a database).
+\end{choiceexpl}
+\begin{choicesrc}
+\titem With an index on \texttt{(state, county)}, Postgres can find one county's rows without reading the whole table, while \lstinline[style=sh]!awk! must read the whole file again for every question it answers.
+\end{choicesrc}
+\begin{choicesrc}
+\item For a table that several people change at the same time while others query it, a CSV file processed with \lstinline[style=sh]!awk! works as well as a Postgres table.
+\end{choicesrc}
+\begin{choiceexpl}
+a database handles changes (\texttt{UPDATE}), many users at once (transactions) and rules on the data; a CSV file has none of these.
+\end{choiceexpl}
+\end{choices}
+
+\iftoggle{solutions}{\inred{
+\choiceexplanations
+}}{~\spc{0.5}}
+\end{questionsrc}
+
+\begin{questionsrc}
+\truefalsesubquestionwithpoints{5} \instr
+\begin{choices}[2] %another seed, so that form A does not leave choices in their written places
+\begin{choicesrc}
+\titem An index takes extra disk space and makes every \lstinline[style=sql]!INSERT!, \lstinline[style=sql]!UPDATE! and \lstinline[style=sql]!DELETE! a little slower.
+\end{choicesrc}
+\begin{choicesrc}
+\item \lstinline[style=sql]!ALTER TABLE covid ADD COLUMN notes text;! rewrites every row, so its time grows with the size of the table.
+\end{choicesrc}
+\begin{choiceexpl}
+adding a column only changes Postgres's description of the table, a few milliseconds at any size.
+\end{choiceexpl}
+\begin{choicesrc}
+\titem \lstinline[style=sql]!ALTER TABLE covid ALTER COLUMN cases TYPE bigint;! rewrites the whole table.
+\end{choicesrc}
+\begin{choicesrc}
+\titem \lstinline[style=sql]!ALTER TABLE covid ADD UNIQUE (date, state, county);! builds an index automatically.
+\end{choicesrc}
+\begin{choicesrc}
+\item Inside a transaction, other users connected to the database see your changes before you \lstinline[style=sql]!COMMIT!.
+\end{choicesrc}
+\begin{choiceexpl}
+nobody sees the changes until the \texttt{COMMIT} (isolation).
+\end{choiceexpl}
+\end{choices}
+
+\iftoggle{solutions}{\inred{
+\choiceexplanations
+}}{~\spc{0.5}}
+\end{questionsrc}
+
+\begin{questionsrc}
+\truefalsesubquestionwithpoints{5} Using the table \texttt{toy}, loaded from \texttt{toy.csv} (printed on its own page at the front of the exam), you run the following three commands, one after the other.
+\begin{lstlisting}[style=sql]
+CREATE VIEW ca AS
+  SELECT county, date, cases FROM toy WHERE state = 'California';
+UPDATE toy SET cases = 500 WHERE county = 'Kern';
+SELECT county, cases FROM ca WHERE county = 'Kern';
+\end{lstlisting}
+
+\instr
+\begin{choices}
+\begin{choicesrc}
+\item \lstinline[style=sql]!CREATE VIEW! copies the California rows of \texttt{toy} into a new table on disk.
+\end{choicesrc}
+\begin{choiceexpl}
+a view is a saved query, not a copy of the data; nothing is copied.
+\end{choiceexpl}
+\begin{choicesrc}
+\titem The last \lstinline[style=sql]!SELECT! shows Kern with 500 cases.
+\end{choicesrc}
+\begin{choiceexpl}
+because the view's query runs again, it sees the \texttt{UPDATE}.
+\end{choiceexpl}
+\begin{choicesrc}
+\titem Every query on \texttt{ca} runs the view's \lstinline[style=sql]!SELECT! on \texttt{toy} again, so a view on a large table can be slow.
+\end{choicesrc}
+\begin{choicesrc}
+\titem Until it is dropped, \texttt{ca} can be queried later in any session, from \texttt{psql}, R or Python.
+\end{choicesrc}
+\begin{choicesrc}
+\item \lstinline[style=sql]!DROP VIEW ca;! deletes the California rows from \texttt{toy}.
+\end{choicesrc}
+\begin{choiceexpl}
+\texttt{DROP VIEW} removes only the saved query; \texttt{toy} is untouched.
+\end{choiceexpl}
+\end{choices}
+
+\noindent We now refresh the data in the \texttt{toy} table (empty it and reload \texttt{toy.csv} using the same \texttt{\textbackslash copy} command used originally as seen printed on its own page in the front of the exam). Thus, any future questions use the original data.
+
+\iftoggle{solutions}{\inred{
+\choiceexplanations
+}}{~\spc{0.5}}
+\end{questionsrc}
+
+\begin{questionsrc}
+\truefalsesubquestionwithpoints{5} You type the following command into \texttt{psql}, outside of a transaction. Why is it dangerous?
+\begin{lstlisting}[style=sql]
+DELETE FROM toy;
+\end{lstlisting}
+
+\instr
+\begin{choices}[5] %another seed, so that form A does not leave choices in their written places
+\begin{choicesrc}
+\titem It removes every row of \texttt{toy}, because there is no \lstinline[style=sql]!WHERE!.
+\end{choicesrc}
+\begin{choicesrc}
+\item \texttt{psql} first asks you to confirm, so nothing is deleted by accident.
+\end{choicesrc}
+\begin{choiceexpl}
+there is no question asked: \texttt{psql} deletes right away and only reports \texttt{DELETE 9}.
+\end{choiceexpl}
+\begin{choicesrc}
+\titem It cannot be undone. Had you typed \lstinline[style=sql]!BEGIN;! first, a \lstinline[style=sql]!ROLLBACK;! would have brought the rows back.
+\end{choicesrc}
+\begin{choicesrc}
+\item It removes the table itself, so a later \lstinline[style=sql]!SELECT * FROM toy;! fails.
+\end{choicesrc}
+\begin{choiceexpl}
+\texttt{DELETE} removes rows, not the table: the table stays, empty, and a \texttt{SELECT} returns 0 rows (\texttt{DROP TABLE} removes the table).
+\end{choiceexpl}
+\begin{choicesrc}
+\titem A safe habit is to first run a \lstinline[style=sql]!SELECT count(*)! with the same \lstinline[style=sql]!WHERE! you plan to use and check the number.
+\end{choicesrc}
+\end{choices}
+
+\noindent We now refresh the data in the \texttt{toy} table (empty it and reload \texttt{toy.csv} using the same \texttt{\textbackslash copy} command used originally as seen printed on its own page in the front of the exam). Thus, any future questions use the original data.
+
+\iftoggle{solutions}{\inred{
+\choiceexplanations
+}}{}
+\end{questionsrc}
+
+\begin{questionsrc}
+\subquestionwithpoints{3} To find the county with the most cases in each state, a correlated subquery
+
+\begin{lstlisting}[style=sql]
+SELECT state, county, cases
+  FROM covid AS c
+  WHERE date = '2020-12-31'
+    AND cases = (SELECT max(cases)
+                   FROM covid
+                   WHERE date = '2020-12-31' AND state = c.state);
+\end{lstlisting}
+
+\noindent took minutes, while the window function version took well under a second. Why is the correlated subquery so slow? Circle the \textbf{one} correct answer (only one of the choices is true).
+\begin{choices}
+\begin{choicesrc}
+\item \lstinline[style=sql]!max! must sort the \texttt{cases} column first, and sorting is slow.
+\end{choicesrc}
+\begin{choiceexpl}
+\texttt{max} needs only one pass that keeps the biggest value, no sort.
+\end{choiceexpl}
+\begin{choicesrc}
+\titem The inner query depends on the outer row's \texttt{c.state}, so it runs again for every outer row, each time scanning the whole table.
+\end{choicesrc}
+\begin{choicesrc}
+\item The window function version uses an index, while a correlated subquery can never use one.
+\end{choicesrc}
+\begin{choiceexpl}
+there is no index here; the window function is fast because it reads the table once and sorts it once, and a correlated subquery can use an index too.
+\end{choiceexpl}
+\end{choices}
+
+\iftoggle{solutions}{\inred{
+Postgres runs the inner query once per outer row: thousands of scans of the whole table. \choiceexplanations
+}}{~\spc{0.5}}
+\end{questionsrc}
+
+\printquestions
+\end{enumerate}
+\end{problemsrc}
+
+\printproblems %prints the 7 problems above in the order of the form chosen with \permutationversion
+
+%every form gets the same length, 20 numbered pages (24 sheet sides with the 4 front pages). \examextraspace (in the
+%preamble) spreads out forms B and D so their questions reach page 20; if an edit makes a form end early again, re-tune
+%\examextraspace for it. As a safety net, a form that still ends early is padded here with blank pages
+\clearpage
+\loop\ifnum\value{page}<21 \null\clearpage\repeat
+
+\end{document}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
+\problem Consider the following full-rank design matrix:
+
+\beqn
+\X := \bracks{\onevec_n~|~\x_{\cdot 1}~|~\ldots~|~ \x_{\cdot p}} = \threevec{\x_{1 \cdot}}{\vdots}{\x_{n \cdot}}
+\eeqn
+
+\noindent with column indices $0, 1, \ldots, p$ and row indices $1, 2, \ldots, n$. And let $\H$ be the orthogonal projection matrix (which is idempotent and symmetric) onto the column space of $\X$. We assume also a continuous (real-valued) response model which is linear in these measurements, i.e. $\Y = \X\bbeta + \berrorrv$. For the error term, we assume the \qu{core assumption},
+
+\beqn
+\berrorrv \sim \multnormnot{n}{\zerovec_n}{\sigsq \I_n} ~~~\text{where $\sigsq>0$ and thus}~~ \oneover{\sigsq} \berrorrv^\top\berrorrv \sim \chisq{n}.
+\eeqn
+
+\noindent Consider the following estimator for $\bbeta$: $\B := \XtXinvXt \Y$ and let $\Yhat := \X\B$ and $\E := \Y - \Yhat$.  We established in class that $\B \sim \multnormnot{p+1}{\bbeta}{\sigsq \XtXinv}$. We also established that $\B$ and $\E$ are independent. Let $\bv{\epsilon}$ denote the realization from $\berrorrv$.
+
+\begin{enumerate}[(a)]
+
+\subquestionwithpoints{2} Is $\B$ an unbiased estimator for $\bbeta$? Circle one: \iftoggle{solutions}{\inred{Yes}}{Yes} / No
+
+\subquestionwithpoints{2} Is $\B$ the maximum likelihood estimator for $\bbeta$? Circle one: \iftoggle{solutions}{\inred{Yes}}{Yes} / No
+
+\subquestionwithpoints{2} Is $\E$ an unbiased estimator estimator for $\sigsq$? Circle one: Yes / \iftoggle{solutions}{\inred{No}}{No}
+
+\subquestionwithpoints{2} Does $\expe{\berrorrv - \E} = \zerovec_n$? Circle one: \iftoggle{solutions}{\inred{Yes}}{Yes} / No
+\subquestionwithpoints{5} Write the $z$ test statistic for testing $H_0: \beta_{17} = 37$ assuming $\sigsq$ is known.
+
+
+\iftoggle{solutions}{\inred{
+\beqn
+&& \B \sim \multnormnot{p+1}{\bbeta}{\sigsq \XtXinv} \\
+&\mathimplies& B_{17} \sim \normnot{\beta_{17}}{\sigsq \XtXinv_{17,17}} \\
+&\mathimplies& \frac{B_{17} - \beta_{17}}{\sigma \sqrt{\XtXinv_{17,17}}} \sim \stdnormnot \\
+&\mathimplies& z = \frac{b_{17} - 37}{\sigma \sqrt{\XtXinv_{17,17}}} 
+\eeqn
+}}{~\spc{3}}
+\pagebreak
+
+\subquestionwithpoints{5} Find the distribution of $\hat{\Y}$ from the information given in the problem header and results from MATH 340. Simplify as much as possible.
+
+
+\iftoggle{solutions}{\inred{
+\beqn
+\Yhat := \X\B \sim \multnormnot{\dim\bracks{\X\B}}{(\X)\bbeta}{\sigsq (\X)\XtXinv(\Xt)} = \multnormnot{n}{\X\bbeta}{\sigsq \H}
+\eeqn
+}}{~\spc{7}}
+
+\subquestionwithpoints{8} Prove that $\berrorrv^\top(\I_n - \H)\berrorrv = $ SSE. Justify each step.
+
+\iftoggle{solutions}{\inred{
+\beqn
+\berrorrv^\top(\I_n - \H)\berrorrv &=&  \berrorrv^\top(\I_n - \H)(\I_n - \H)\berrorrv \eqncomment{since $\I_n - \H$ is idempotent} \\
+&=& \berrorrv^\top(\I_n - \H)^\top (\I_n - \H)\berrorrv  \eqncomment{since $\I_n - \H$ is symmetric} \\
+&=& ((\I_n - \H)\berrorrv)^\top (\I_n - \H)\berrorrv  \eqncomment{linear algebra identity} \\
+&=& \normsq{(\I_n - \H)\berrorrv}  \eqncomment{linear algebra identity} \\
+&=& \normsq{(\I_n - \H)(\Y - \X\bbeta)}  \eqncomment{substitution} \\
+&=& \normsq{(\I_n - \H)\Y - (\I_n - \H)\X\bbeta)}  \eqncomment{algebra} \\
+&=& \normsq{\E - \zerovec_n}  \eqncomment{symmetries from MATH 342W} \\
+&=& \E^\top \E = \sum_{i=1}^n E_i^2  \eqncomment{linear algebra identity} \\
+&=& \text{SSE} \eqncomment{by definition}
+\eeqn
+}}{~\spc{10}}
+\pagebreak
+
+
+
+
+
+\end{enumerate}
+
+
+\problem Consider the Boston Housing Data which has $n = 506$ and response \texttt{medv} with $\ybar = 22.53$ and $s_y = 9.20$. We assume the linear model is true and model \texttt{medv} using OLS on \texttt{zn + rm + nox + dis + lstat}, all continuous (non-categorical) features. Below is the $\XtXinv$ where $\X$ is the design matrix:
+
+\begin{Verbatim}[frame=single, fontsize = \small]
+            (Intercept)       zn       rm      nox      dis    lstat
+(Intercept)     0.58000  4.4e-04 -5.1e-02 -2.7e-01 -1.8e-02 -3.0e-03
+zn              0.00044  6.9e-06 -4.5e-05 -7.1e-05 -5.1e-05 -2.0e-07
+rm             -0.05100 -4.5e-05  6.9e-03  7.5e-04  6.3e-04  4.4e-04
+nox            -0.27000 -7.1e-05  7.5e-04  4.2e-01  1.5e-02 -1.9e-03
+dis            -0.01800 -5.1e-05  6.3e-04  1.5e-02  1.5e-03  4.3e-05
+lstat          -0.00300 -2.0e-07  4.4e-04 -1.9e-03  4.3e-05  8.9e-05
+\end{Verbatim}
+
+\noindent The RMSE for this regression is 5.289 and here are the slope estimates:
+
+
+\begin{Verbatim}[frame=single, fontsize = \small]
+(Intercept)          zn          rm         nox         dis       lstat 
+      16.14        0.06        4.44      -15.20       -1.44       -0.66
+\end{Verbatim}
+
+%\noindent Assume the \qu{core assumption} (see Problem 1 for its definition) except in (e,f,l,m) which make explicit a new assumption.
+
+\begin{enumerate}[(a)]
+
+\subquestionwithpoints{5} Assume that errors are independent. Given the information above, would you be able to create $\doublehat{CI}_{\beta_{\texttt{nox}}, 95\%}$, the confidence interval for the true slope parameter of the variable \texttt{nox}? If yes, then compute it below and indicate if the CI is approximate or exact. If no, explain why.
+
+\iftoggle{solutions}{\inred{
+No. In this assumption regime, we would need to use the bootstrap. The bootstrap involves resampling with replacement and fitting OLS each time. That information is not given above.
+}}{~\spc{3}}
+
+
+\subquestionwithpoints{5} Assume that errors are independent, mean zero and the errors are homoskedastic. Given the information above, would you be able to create $\doublehat{CI}_{\beta_{\texttt{nox}}, 95\%}$, the confidence interval for the true slope parameter of the variable \texttt{nox}? If yes, then compute it below and indicate if the CI is approximate or exact. If no, explain why.
+
+\iftoggle{solutions}{\inred{
+\beqn
+\doublehat{CI}_{\beta_{\texttt{nox}}, 95\%} \approx \bracks{b_{\texttt{nox}} \pm z_{97.5\%} s_e \sqrt{\XtXinv_{\texttt{nox}, \texttt{nox}}}} =  \bracks{-15.20 \pm 1.96 \cdot 5.289 \sqrt{0.42}} = \bracks{-21.92,  -8.48} 
+\eeqn
+}}{~\spc{5}}
+
+\pagebreak
+
+
+\subquestionwithpoints{5} Assume that errors are independent, mean zero and the errors are heteroskedastic. Given the information above, would you be able to create $\doublehat{CI}_{\beta_{\texttt{nox}}, 95\%}$, the confidence interval for the true slope parameter of the variable \texttt{nox}? If yes, then compute it below and indicate if the CI is approximate or exact. If no, explain why.
+
+\iftoggle{solutions}{\inred{
+No. Under the assumption of heteroskedasticity, we would need to use the Hubert-White robust sandwich estimator. This would involve using the residuals $e_1, \ldots, e_n$ to compute a diagonal matrix. We were not given that information above.
+}}{~\spc{6}}
+
+\subquestionwithpoints{5} Assume that errors are \textit{normal}, independent, mean zero and the errors are heteroskedastic. Given the information above, would you be able to create $\doublehat{CI}_{\beta_{\texttt{nox}}, 95\%}$, the confidence interval for the true slope parameter of the variable \texttt{nox}? If yes, then compute it below and indicate if the CI is approximate or exact. If no, explain why.
+
+\iftoggle{solutions}{\inred{
+No for the same reason in the previous question.
+}}{~\spc{5}}
+\pagebreak
+
+\subquestionwithpoints{5} Assume the core assumption. But now consider that the estimates in the problem header came from a ridge regression with $\lambda = 1$. Given the information above and the facts from problem 1, would you be able to create $\doublehat{CI}_{\beta_{\texttt{nox}}, 95\%}$, the confidence interval for the true slope parameter of the variable \texttt{nox}? If yes, then compute it below and indicate if the CI is approximate or exact. If no, explain why.
+
+\iftoggle{solutions}{\inred{
+No. Because we are not given hardly any of the information required to find the distribution of the \texttt{nox} slope coefficient estimator which is one dimension of the following vector rv:
+
+\beqn
+\B_{ridge} &=& \inverse{\XtX + \I_n} \Xt \Y = \inverse{\XtX + \I_n} \Xt (\X\bbeta + \berrorrv) \\
+&=& \inverse{\XtX + \I_n} \Xt \X\bbeta + \inverse{\XtX + \I_n}\berrorrv \\
+&\sim& \multnormnot{p+1}{\inverse{\XtX + \I_n} \Xt \X\bbeta}{\sigsq \inverse{\XtX + \I_n} \inverse{\XtX + \I_n}}
+\eeqn
+}}{~\spc{6}}
+
+
+\subquestionwithpoints{5} Assume the $\X$ matrix's columns were standardized so that the average of each column was zero and the standard deviation of each column was 1. Let $\lambda = 1000$. Would the slope coefficient estimates found in the problem header be expected for a lasso regression fit? Why or why not?
+
+\iftoggle{solutions}{\inred{
+No. After standardization, a large $\lambda = 1000$ will likely force the variables to zero or nor zero in a lasso.
+}}{~\spc{5}}
+\pagebreak
+
+\subquestionwithpoints{5} Assume the core assumption. Compute $\prob{R^2 > 0.9}$ under $H_0$ that all features in the model \texttt{zn, r, nox, dis, lstat} do not have any linear effect. You will need to express your answer using \texttt{pbeta($x, \alpha, \beta$)}, the CDF of the beta distribution. But each argument (i.e. $x, \alpha, \beta$) must be numeric.
+
+\iftoggle{solutions}{\inred{
+We learned in class that $R^2~|~H_0 \sim \betanot{\overtwo{p}}{\overtwo{n-(p+1)}}$ thus substituting in the direction of the integrated area, the value of $n = 506$ and the value of $p=5$,
+
+\beqn
+\cprob{R^2 > 0.9}{H_0} = 1 - \texttt{pbeta($0.9, 2.5, 250$)}
+\eeqn
+}}{~\spc{5}}
+
+\end{enumerate}
+
+\problem Consider the following survival distribution:
+
+\beqn
+Y \sim \text{Lomax}(\alpha, \beta) := \frac{\alpha}{\beta} \tothepow{1 + \frac{y}{\beta}}{-(\alpha + 1)} \indic{y > 0}
+\eeqn
+
+\noindent We will assume a restricted parameter space $\alpha > 2$, $\beta > 0$ so that the expectation and variance always exists:
+
+\beqn
+\expe{Y} = \frac{\beta}{\alpha - 1}, ~~ \var{Y} = \frac{\beta^2 \alpha}{(\alpha - 1)^2 (\alpha - 2)}
+\eeqn
+
+\noindent We would like to reparameterize the Lomax so that $\expe{Y} = \theta > 0$. We do so below:
+
+\beqn
+Y \sim \text{Lomax}(\alpha, \theta) := \frac{\alpha}{\theta(\alpha - 1)} \tothepow{1 + \frac{y}{\theta(\alpha - 1)}}{-(\alpha + 1)} \indic{y > 0}
+\eeqn
+
+\noindent We now wish to use a GLM to estimate $p$ slope coefficients $\bbeta$ using data from a matrix $\X$ defined in the problem 1 header.
+
+\begin{enumerate}[(a)]
+
+\subquestionwithpoints{5} What is an example link function $\phi$ we can use to connect $\theta$ to $\x_{i \cdot}\bbeta$ and why would your example work in this context?
+
+\iftoggle{solutions}{\inred{
+\beqn
+\theta = \phi(\x_{i \cdot}\bbeta) = e^{\x_{i \cdot}\bbeta}
+\eeqn
+
+This works because $\x_{i \cdot}\bbeta \in \reals$ and thus $e^{\x_{i \cdot}\bbeta} > 0$ which is the parameter space of $\theta$.
+}}{~\spc{4}}
+\pagebreak
+
+Regardless of your answer to the previous problem, employ $\theta = \phi(\x_{i \cdot}\bbeta) = e^{\x_{i \cdot}\bbeta}$ going forward. Also assume $Y_1, \ldots, Y_n \iid \text{Lomax}(\alpha, \theta)$ as defined in the problem header.
+
+\subquestionwithpoints{7} Write an expression below that would compute the $\B$, maximum likelihood estimator (not estimate) for vector $\bbeta$ and $A$, the maximum likelihood estimator (not estimate) for $\alpha$ as a function of $\x_{1 \cdot}, \ldots, \x_{n \cdot}, \Y$. You do not need to solve. You do not need to simplify. Assume there is \textit{no censoring}. There are many equivalent expressions that answer this question correctly.
+
+\iftoggle{solutions}{\inred{
+\beqn
+\braces{\B, A} := \argmax_{\bbeta \in \reals^p, ~\alpha > 2} \braces{\prod_{i=1}^n \frac{\alpha}{e^{\x_{i \cdot}\bbeta}(\alpha - 1)} \tothepow{1 + \frac{Y_i}{e^{\x_{i \cdot}\bbeta}(\alpha - 1)}}{-(\alpha + 1)} }
+\eeqn
+}}{~\spc{11}}
+
+
+
+\subquestionwithpoints{3} Are there any nuisance parameter(s) in this estimation? If yes, list the nuisance parameter(s). If no, write \qu{none}.
+
+\iftoggle{solutions}{\inred{
+$\alpha$
+}}{~\spc{0}}
+
+We employ the correct MLE for $\B, A$ going forward.
+
+\subquestionwithpoints{2} If there was censoring in $Y_1, \ldots, Y_n$ would the MLE expression in (b) change? Circle one: \iftoggle{solutions}{\inred{Yes}}{Yes} / No
+
+\subquestionwithpoints{2} Is $A$ asymptotically normal? Circle one: \iftoggle{solutions}{\inred{Yes}}{Yes} / No
+
+\subquestionwithpoints{2} Is $\var{A} = \var{Y}$? Circle one: Yes / \iftoggle{solutions}{\inred{No}}{No}
+
+\pagebreak
+
+We now fit the lung survival data on the uncensored observations. The response variable is days of survival. We find the following results:
+
+\begin{center}
+\begin{minipage}{13cm}
+\begin{Verbatim}[frame=single]
+                Value Std. Error     z       p
+(Intercept)  7.17e+00   1.08e+00  6.64 3.2e-11
+inst         2.05e-02   8.80e-03  2.32  0.0201
+age         -7.54e-03   8.06e-03 -0.94  0.3497
+sex          3.91e-01   1.39e-01  2.82  0.0048
+ph.ecog     -6.26e-01   1.58e-01 -3.95 7.7e-05
+ph.karno    -1.86e-02   7.67e-03 -2.43  0.0151
+pat.karno    7.68e-03   5.54e-03  1.39  0.1656
+meal.cal     7.32e-06   1.81e-04  0.04  0.9678
+wt.loss      1.10e-02   5.34e-03  2.07  0.0387
+
+Loglik(model)= -824.2   Loglik(intercept only)= -841.1
+\end{Verbatim}
+\end{minipage}
+\end{center}
+
+\subquestionwithpoints{6} Given the information above, would you be able to create $\doublehat{CI}_{\beta_{\texttt{age}}, 95\%}$, the confidence interval for the true slope parameter of the variable \texttt{age}? If yes, then compute it below to three significant digits and indicate if the CI is approximate or exact. If no, explain why.
+
+\iftoggle{solutions}{\inred{
+\beqn
+\doublehat{CI}_{\beta_{\texttt{age}}, 95\%} \approx \bracks{b_{\texttt{age}} \pm z_{97.5\%} s_{b_{\texttt{age}}}} = \bracks{-0.00754 \pm 1.96 \cdot 0.00806} = \bracks{-0.0233, 0.00826}
+\eeqn
+}}{~\spc{10}}
+\pagebreak
+
+\subquestionwithpoints{7} Test the omnibus null at the 5\% significance level. Justify each step. Here are some values of the inverse CDF of the $\chisq{df}$ distribution:
+
+\begin{center}
+\begin{minipage}{13cm}
+\begin{Verbatim}[frame=single,fontsize=\small]
+                Probability less than the critical value
+  df          0.90      0.95     0.975      0.99     0.999
+----------------------------------------------------------
+  1          2.706     3.841     5.024     6.635    10.828
+  2          4.605     5.991     7.378     9.210    13.816
+  3          6.251     7.815     9.348    11.345    16.266
+  4          7.779     9.488    11.143    13.277    18.467
+  5          9.236    11.070    12.833    15.086    20.515
+  6         10.645    12.592    14.449    16.812    22.458
+  7         12.017    14.067    16.013    18.475    24.322
+  8         13.362    15.507    17.535    20.090    26.124
+\end{Verbatim}
+\end{minipage}
+\end{center}
+
+\iftoggle{solutions}{\inred{
+Since $\doublehat{\Lambda} = 2(\natlog{\mathcal{L}_{\text{full}}} - \natlog{\mathcal{L}_{\text{reduced}}})$ and these log likelihood values are given in the parameter estimate table, we then calculate $\doublehat{\Lambda} = 2(-824.2 - -841.1) = 33.8 > \chisq{8, 95\%} = 15.507$ as determined from the $\chi^2$ table above since we have 8 features we are zeroing out, we reject $H_0$.
+}}{~\spc{8}}
+
+\subquestionwithpoints{5} Predict the number of days of survival for someone with inst = 1, age = 75 but all other measurements are zero.
+
+\iftoggle{solutions}{\inred{
+\beqn
+\hat{y}_\star = e^{\x_\star \b} = e^{b_0 + b_{\text{inst}} (1) + b_{\text{age}} (75)} = e^{7.17 + 0.0205 (1) + -0.00754 (75)} = e^{6.625} = 753.7~ \text{days}
+\eeqn
+}}{~\spc{4}}
+
+
+\end{enumerate}
+
+\end{document}

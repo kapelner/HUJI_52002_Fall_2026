@@ -48,14 +48,14 @@ None released yet
 * Lecture 5: Intermediate PostgreSQL A [(qmd)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/lectures/lec05_basic_sql_continued.qmd) [(pdf)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/lectures/lec05_basic_sql_continued.pdf)
 * Lecture 4: Remote Machines, Querying PostgreSQL [(qmd)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/lectures/lec04_remote_machines_postgres.qmd) [(pdf)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/lectures/lec04_remote_machines_postgres.pdf)
 * Lecture 3: git, Parquet and Intro to Databases [(qmd)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/lectures/lec03_git_parquet_databases.qmd) [(pdf)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/lectures/lec03_git_parquet_databases.pdf)
-* Lecture 2: Advanced Linux [(qmd)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/lectures/lec02_linux_advanced.qmd) [(pdf)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/lectures/lec02_linux_advanced.pdf)
-* Lecture 1: Working at the Unix Command Line [(qmd)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/lectures/lec01_linux_shell_basics.qmd) [(pdf)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/lectures/lec01_linux_shell_basics.pdf)
+* Lecture 2: Advanced *nix, Data Formats and Open Source [(qmd)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/lectures/lec02_linux_advanced.qmd) [(pdf)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/lectures/lec02_linux_advanced.pdf)
+* Lecture 1: Basic *nix [(qmd)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/lectures/lec01_linux_shell_basics.qmd) [(pdf)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/lectures/lec01_linux_shell_basics.pdf)
 
 
 ## Exams
 
-* Midterm is Nov 29 in class [practice exam](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/exams/practice_midterm/midterm.pdf) [practice exam solutions](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/exams/practice_midterm/midterm_solutions.pdf)
-* Final exam is TBD
+* Midterm is Nov 29 in class [practice exam](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/exams/practice_midterm/midterm.pdf) [practice exam solutions](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/exams/practice_midterm/midterm_solutions.pdf) midterm solutions: [form A](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/exams/midterm/midterm_solutions_A.pdf) [form B](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/exams/midterm/midterm_solutions_B.pdf) [form C](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/exams/midterm/midterm_solutions_C.pdf) [form D](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/exams/midterm/midterm_solutions_D.pdf)
+* Final exam is Feb 4 and Mar 1 location TBD
 
 ## Office Hours
 

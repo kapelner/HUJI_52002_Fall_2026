@@ -1,0 +1,1185 @@
+\documentclass[12pt]{article}
+
+\include{preamble}
+
+\newtoggle{solutions}
+\toggletrue{solutions} %uncomment this line to print the solutions
+
+%solutions are written in dark red (prints as a dark gray in black and white)
+\usepackage{tikz}
+\definecolor{solred}{rgb}{0.55,0,0}
+\renewcommand{\inred}[1]{\color{solred}#1\color{black}}
+%\titem is an \item whose statement is true: in the solutions its letter is circled in dark red
+\newcommand{\solcircle}[1]{\tikz[baseline=(c.base)]\node[draw=solred, circle, thick, inner sep=1pt, minimum size=1.35em, text=solred, font=\bfseries](c){#1};}
+\newcommand{\titem}{\iftoggle{solutions}{\refstepcounter{enumii}\item[\solcircle{\alph{enumii}}.]}{\item}}
+
+\newcommand{\instr}{Circle all of the following that are \textbf{true}. It is possible that none are true and it is possible that all are true.}
+
+\newcommand{\logbaseten}[1]{\text{log$_{10}$}\parens{#1}}
+
+
+%listings styles for code: sh (bash commands), sql (SQL / psql) and out (plain text, e.g. file contents)
+%keep each subquestion on one page: start a new page if the question (its text, code and options) would not fit
+\usepackage{needspace}
+\let\oldproblem\problem
+\renewcommand{\problem}{\Needspace{30\baselineskip}\oldproblem} %never strand a problem's header at the bottom of a page
+\let\oldsubquestionwithpoints\subquestionwithpoints
+\renewcommand{\subquestionwithpoints}[1]{\Needspace{14\baselineskip}\oldsubquestionwithpoints{#1}}
+\renewcommand{\truefalsesubquestionwithpoints}[1]{\Needspace{24\baselineskip}\oldsubquestionwithpoints{#1}}
+%solutions: box the output a question asks for, so the answer stands apart from the explanation (lines separated by \\)
+\newcommand{\outbox}[1]{\fbox{\begin{tabular}{@{}l@{}}#1\end{tabular}}}
+%blank output table for the students to fill in: \begin{anstable}{number of columns}{column width} \ans{x} & \ans{y} \\ \hline ... \end{anstable}
+%each \ans{} cell is blank on the exam and filled in red in the solutions
+\newcommand{\ans}[1]{\iftoggle{solutions}{\textcolor{red}{\texttt{#1}}}{}}
+\newcommand{\anstext}[1]{\iftoggle{solutions}{\textcolor{red}{#1}}{}} %like \ans, in the normal font (for words, not code)
+\newcommand{\hd}[1]{\texttt{#1}} %a column name printed in the header row of an anstable (given to the students)
+\newenvironment{anstable}[2]{\par\smallskip\noindent\renewcommand{\arraystretch}{1.8}\begin{tabular}{|*{#1}{p{#2}|}}\hline}{\end{tabular}\par\smallskip}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}               %vector version of the default font under T1
+\usepackage[varqu,scaled=0.92]{zi4} %Inconsolata typewriter font: has a real bold (cmtt does not) and straight quotes
+\usepackage{textcomp}
+%colors are dark enough to print as distinct grays in black and white; bold keywords and italic comments also tell them apart without color
+\definecolor{codekw}{rgb}{0.05,0.15,0.50}   %dark navy, keywords (also bold)
+\definecolor{codecomment}{rgb}{0.10,0.42,0.18} %dark green, comments (also italic)
+\definecolor{codestr}{rgb}{0.60,0.12,0.08}  %dark brick red, quoted strings
+\definecolor{codebg}{gray}{0.965}            %very light gray background: subtle in color, nearly white on paper
+\definecolor{coderule}{gray}{0.55}
+\lstdefinestyle{codebase}{numbers=none, title=, caption=, basicstyle=\small\ttfamily\color{black}, columns=fullflexible, keepspaces=true, upquote=true, showstringspaces=false, breaklines=true, frame=single, framerule=0.4pt, rulecolor=\color{coderule}, backgroundcolor=\color{codebg}, xleftmargin=3pt, xrightmargin=3pt, framexleftmargin=3pt, framexrightmargin=3pt, keywordstyle=\color{codekw}\bfseries, commentstyle=\color{codecomment}\itshape, stringstyle=\color{codestr}}
+\lstdefinestyle{sh}{style=codebase, language=bash, morekeywords={grep, cut, sort, uniq, wc, awk, sed, tar, gzip, zcat, rsync, ssh, ls, cat, chmod, kill, nohup, curl, head, tail}}
+\lstdefinestyle{sql}{style=codebase, language=SQL, morekeywords={ILIKE, OVER, PARTITION, EXCEPT, RETURNING, NULLIF, BEGIN, COMMIT, ROLLBACK, TABLESAMPLE, BERNOULLI, WITH, ALTER, INDEX, UNIQUE, DATE}}
+\lstdefinestyle{out}{style=codebase, language={}}
+\title{52002 Fall \the\year{} \\ Practice Midterm Examination}
+\author{Professor Adam Kapelner}
+
+\date{Exam date: November 29, \the\year{}}
+
+\begin{document}
+\maketitle
+
+\noindent T"Z ID Number \line(1,0){380}
+
+\thispagestyle{empty}
+
+\section*{Code of Academic Integrity}
+
+\footnotesize
+Since the college is an academic community, its fundamental purpose is the pursuit of knowledge. Essential to the success of this educational mission is a commitment to the principles of academic integrity. Every member of the college community is responsible for upholding the highest standards of honesty at all times. Students, as members of the community, are also responsible for adhering to the principles and spirit of the following Code of Academic Integrity.
+
+Activities that have the effect or intention of interfering with education, pursuit of knowledge, or fair evaluation of a student's performance are prohibited. Examples of such activities include but are not limited to the following definitions:
+
+\paragraph{Cheating} Using or attempting to use unauthorized assistance, material, or study aids in examinations or other academic work or preventing, or attempting to prevent, another from using authorized assistance, material, or study aids. Example: using an unauthorized cheat sheet in a quiz or exam, altering a graded exam and resubmitting it for a better grade, etc.\\
+\\
+\noindent I acknowledge and agree to uphold this Code of Academic Integrity. \\~\\
+
+\begin{center}
+\line(1,0){350} ~~~ \line(1,0){100}\\
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~signature~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ date
+\end{center}
+
+\normalsize
+
+\section*{Instructions}
+This exam is 135 minutes (variable time per question) and closed-book. You are allowed \textbf{one} page (front and back) of a \qu{cheat sheet}, blank scrap paper (provided by the proctor) and a graphing calculator (which is not your smartphone). Please read the questions carefully. Within each problem, I recommend considering the questions that are easy first and then circling back to evaluate the harder ones. No food is allowed, only drinks. %If the question reads \qu{compute,} this means the solution will be a number otherwise you can leave the answer in \textit{any} widely accepted mathematical notation which could be resolved to an exact or approximate number with the use of a computer. I advise you to skip problems marked \qu{[Extra Credit]} until you have finished the other questions on the exam, then loop back and plug in all the holes. I also advise you to use pencil. The exam is 100 points total plus extra credit. Partial credit will be granted for incomplete answers on most of the questions. \fbox{Box} in your final answers. Good luck!
+
+\pagebreak
+\setcounter{page}{1} %the cover page is not part of the exam: number the exam pages from 1
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\problem This problem is about working at the Linux command line (Lecture 1). Unless stated otherwise, assume you are in a \texttt{bash} shell on Ubuntu.
+
+\begin{enumerate}[(a)]
+
+\subquestionwithpoints{5} Consider the command below.
+
+\begin{lstlisting}[style=sh]
+ls -l -a /home/student
+\end{lstlisting}
+
+\instr
+\begin{enumerate}[a.]
+\titem \texttt{ls} is the command.
+\titem \texttt{-l} and \texttt{-a} are options (also called flags).
+\titem \texttt{/home/student} is an argument: it tells \texttt{ls} what to act on.
+\item \texttt{/home/student} is an option.
+\item The spaces do not matter: \lstinline[style=sh]!ls-l-a/home/student! does the same thing.
+\end{enumerate}
+
+\iftoggle{solutions}{\inred{
+A command has three parts: the command itself, options that change its behavior, and arguments that tell it what to act on. (e) is false because the shell splits a line into words at the spaces, so it would look for a single command literally named \texttt{ls-l-a/home/student}.
+}}{~\spc{0.5}}
+
+\subquestionwithpoints{2} You are logged in as user \texttt{student}, whose home directory is \texttt{/home/student}. The directory \texttt{/home/student/projects/hw1} exists and you are currently in \texttt{/var/log}. What is printed when you run the following commands, one after the other?
+
+\begin{lstlisting}[style=sh]
+cd ~
+cd projects
+cd hw1
+cd /
+cd usr
+cd bin
+pwd
+\end{lstlisting}
+
+\iftoggle{solutions}{\inred{
+\outbox{\texttt{/usr/bin}}\\
+First \texttt{cd \textasciitilde} goes to the home directory \texttt{/home/student}, and then the next two commands go to \texttt{/home/student/projects/hw1}. \texttt{cd /} then goes to the root. \texttt{usr} and \texttt{bin} are relative paths, so they are looked up from wherever you are now, which is \texttt{/}. Everything before \texttt{cd /}, including the starting directory \texttt{/var/log}, has no effect on the answer.
+}}{~\spc{1.5}}
+
+\subquestionwithpoints{5} The working directory contains exactly these six files (and nothing else):
+
+\begin{lstlisting}[style=out]
+covid.csv   tmp.csv   file_1.txt   file_2.txt   file_10.tex   .hidden.csv
+\end{lstlisting}
+
+\instr
+\begin{enumerate}[a.]
+\item \lstinline[style=sh]!ls *.csv! lists \texttt{.hidden.csv}.
+\titem \lstinline[style=sh]!ls file_?.txt! lists \texttt{file\_1.txt} and \texttt{file\_2.txt} and nothing else.
+\titem \lstinline[style=sh]@ls file_[!1]*@ lists \texttt{file\_2.txt} and nothing else.
+\titem In \lstinline[style=sh]!ls *.csv!, the shell expands the pattern into file names before \texttt{ls} runs.
+\item \lstinline[style=sh]!rm file_*.txt! deletes \texttt{file\_10.tex}.
+\end{enumerate}
+
+\iftoggle{solutions}{\inred{
+(a) is false because wildcards never match names that begin with a dot unless you type the dot yourself. (c) \texttt{[!1]} is one character that is not \texttt{1}, so \texttt{file\_1.txt} and \texttt{file\_10.tex} are excluded. (e) is false because \texttt{*.txt} requires the name to end in \texttt{.txt}.
+}}{~\spc{0.5}}
+
+\subquestionwithpoints{5} Consider the following commands.
+
+\begin{lstlisting}[style=sh]
+echo "a" > f.txt
+echo "b" >> f.txt
+echo "c" > f.txt
+echo "d" >> f.txt
+cat f.txt
+\end{lstlisting}
+
+\instr
+\begin{enumerate}[a.]
+\titem \texttt{cat f.txt} prints exactly two lines.
+\item The first line printed is \texttt{a}.
+\titem The last line printed is \texttt{d}.
+\titem If the third line used \texttt{>>} instead of \texttt{>}, \texttt{cat f.txt} would print four lines.
+\item \texttt{>>} replaces the contents of the file.
+\end{enumerate}
+
+\iftoggle{solutions}{\inred{
+\texttt{cat f.txt} prints \texttt{c} then \texttt{d}: the third line's \texttt{>} replaces the whole file (erasing \texttt{a} and \texttt{b}), and \texttt{>>} appends to the end of the file.
+}}{~\spc{0.5}}
+
+\subquestionwithpoints{6} The file \texttt{toy.csv} exists in the working directory and \texttt{/nonexistent} does not exist. Consider
+
+\begin{lstlisting}[style=sh]
+ls toy.csv /nonexistent > out.txt 2> err.txt
+\end{lstlisting}
+
+\instr
+\begin{enumerate}[a.]
+\titem Nothing is printed to the screen.
+\titem \texttt{out.txt} contains \texttt{toy.csv}.
+\item \texttt{err.txt} is empty because the error message is printed to the screen.
+\titem \texttt{err.txt} contains an error message about \texttt{/nonexistent}.
+\item \texttt{> out.txt} sends both the result and the error message to \texttt{out.txt}.
+\titem \lstinline[style=sh]!ls toy.csv /nonexistent > all.txt 2>&1! puts both the result and the error message into \texttt{all.txt}.
+\end{enumerate}
+
+\iftoggle{solutions}{\inred{
+\texttt{>} redirects only stdout (channel 1), so \texttt{toy.csv} goes to \texttt{out.txt}. \texttt{2>} redirects stderr (channel 2), so the error message \texttt{ls: cannot access '/nonexistent': No such file or directory} goes to \texttt{err.txt}. Both channels are redirected, so nothing reaches the screen. In (f), \texttt{2>\&1} sends channel 2 to wherever channel 1 went.
+}}{~\spc{0.5}}
+
+\subquestionwithpoints{4} The file \texttt{s.sh} contains the following script. The working directory also contains \texttt{toy.csv}. Write down exactly what is printed when you run \lstinline[style=sh]!bash s.sh 52002 big data!.
+
+\begin{lstlisting}[style=sh]
+#!/usr/bin/env bash
+name="HUJI"
+echo "Hello, $name"
+echo 'Hello, $name'
+echo "I got $# arguments; the first is $1"
+for i in 1 2; do
+  echo "round $i"
+done
+if [ -f toy.csv ]; then
+  echo "found"
+else
+  echo "missing"
+fi
+\end{lstlisting}
+
+\iftoggle{solutions}{\inred{
+\outbox{\texttt{Hello, HUJI}\\
+\texttt{Hello, \$name}\\
+\texttt{I got 3 arguments; the first is 52002}\\
+\texttt{round 1}\\
+\texttt{round 2}\\
+\texttt{found}}\\
+Variables are replaced inside double quotes but not inside single quotes; \texttt{\$\#} counts the arguments and \texttt{\$1} is the first one; \texttt{[ -f toy.csv ]} is true because the file exists.
+}}{~\spc{4}}
+
+\subquestionwithpoints{4} The first line of \texttt{s.sh}, \lstinline[style=sh]@#!/usr/bin/env bash@, is called the shebang line.
+
+\instr
+\begin{enumerate}[a.]
+\titem It tells the system which program should run the file when you execute it directly with \lstinline[style=sh]!./s.sh!.
+\item It may come after a blank line or a comment, as long as it is near the top of the file.
+\item Because of the shebang line, \texttt{s.sh} is executable and \texttt{chmod} is never needed.
+\titem When you run \lstinline[style=sh]!bash s.sh!, the shebang line has no effect: the script runs the same with or without it.
+\end{enumerate}
+
+\iftoggle{solutions}{\inred{
+(b) is false because the shebang must be the very first line of the file, with no blank line or space before it. (c) is false because the shebang only names the program that runs the file; you still need the \texttt{x} permission (\texttt{chmod +x s.sh}) to run \lstinline[style=sh]!./s.sh!. (d) is true because you already chose the program yourself (\texttt{bash}), and \texttt{bash} skips the line because it starts with \texttt{\#}. The shebang matters only when you run the file directly, as \lstinline[style=sh]!./s.sh!.
+}}{~\spc{0.5}}
+
+\subquestionwithpoints{3} Running \texttt{ls -l s.sh} shows \texttt{-rw-r-{}-r-{}-} (ignore characters 5--7, the group's permissions, here and in the next two questions). Why does \lstinline[style=sh]!./s.sh! fail with \texttt{Permission denied} while \lstinline[style=sh]!bash s.sh! works?
+
+\iftoggle{solutions}{\inred{
+Nobody has the \texttt{x} (execute) permission, so the file cannot be run as a program. \texttt{bash s.sh} runs the program \texttt{bash}, which only needs to \textit{read} the file, and the owner has \texttt{r}.
+}}{~\spc{1.5}}
+
+\subquestionwithpoints{1} Write a command that lets you run \lstinline[style=sh]!./s.sh!.
+
+\iftoggle{solutions}{\inred{
+\texttt{chmod +x s.sh} (or \texttt{chmod u+x s.sh}).
+}}{~\spc{0.5}}
+
+\subquestionwithpoints{2} After running \lstinline[style=sh]!chmod 600 s.sh!, what may users other than the owner do with the file?
+
+\iftoggle{solutions}{\inred{
+Nothing: \texttt{600} is \texttt{-rw-{}-{}-{}-{}-{}-{}-}, so only the owner can read and write it.
+}}{~\spc{1}}
+
+\truefalsesubquestionwithpoints{6} \instr
+\begin{enumerate}[a.]
+\item \lstinline[style=sh]![-f toy.csv]! (with no spaces inside the brackets) checks whether \texttt{toy.csv} exists.
+\titem \texttt{[} is the name of a command, the same one as \texttt{test}.
+\titem Right after \lstinline[style=sh]!grep -q "Atlantis" toy.csv! (and \texttt{toy.csv} does not contain \texttt{Atlantis}), \lstinline[style=sh]!echo $?! prints \texttt{1}.
+\item After \lstinline[style=sh]!export PATH="$HOME/bin:$PATH"! at the prompt, the change also applies in every terminal you open tomorrow.
+\titem An exit status of \texttt{0} means success.
+\item In \lstinline[style=sh]!cat covid.csv | head!, \texttt{cat} first loads all of \texttt{covid.csv} into memory and only then sends it to \texttt{head}.
+\end{enumerate}
+
+\iftoggle{solutions}{\inred{
+(a) fails with \texttt{command not found} because \texttt{[} is a command and needs spaces around it. (d) is false: \texttt{export} lasts only as long as this terminal; for every new terminal, the line must go into \texttt{\textasciitilde/.bashrc}. (f) is false: pipes stream, so \texttt{cat} sends a block at a time and stops (broken pipe) when \texttt{head} quits.
+}}{~\spc{0.5}}
+
+\end{enumerate}
+
+\pagebreak
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\problem This problem is about processing data in the shell (Lectures 1--2). Here is the complete file \texttt{toy.csv}, a tiny version of \texttt{covid.csv} with made-up numbers (notice that the \texttt{deaths} of Dallas on 2020-12-31 is missing):
+
+\input{_toy_csv}
+
+\begin{enumerate}[(a)]
+
+\subquestionwithpoints{3} What does the following print?
+
+\begin{lstlisting}[style=sh]
+cut -d, -f3 toy.csv | uniq | wc -l
+\end{lstlisting}
+
+\iftoggle{solutions}{\inred{
+\outbox{\texttt{6}}\\
+\texttt{uniq} only removes repeated \textit{neighboring} lines. The column reads \texttt{state, Texas, Texas, Texas, Texas, Utah, Ohio, Utah, Kansas}, and the two \texttt{Utah} lines are not neighbors, so \texttt{uniq} keeps both: \texttt{state, Texas, Utah, Ohio, Utah, Kansas}. (The count includes the header line \texttt{state}.)
+}}{~\spc{1.5}}
+
+\subquestionwithpoints{3} What does the following print? Explain why it differs from the answer to the previous question.
+
+\begin{lstlisting}[style=sh]
+cut -d, -f3 toy.csv | sort -u | wc -l
+\end{lstlisting}
+
+\iftoggle{solutions}{\inred{
+\outbox{\texttt{5}}\\
+\texttt{sort -u} sorts first, so all the copies end up together and each of the five values \texttt{state}, \texttt{Texas}, \texttt{Utah}, \texttt{Ohio} and \texttt{Kansas} is kept once. \texttt{uniq} in the previous question only removed neighboring repeats, so it counted \texttt{Utah} twice. (The count includes the header line \texttt{state}.)
+}}{~\spc{2}}
+
+\subquestionwithpoints{2} What does \lstinline[style=sh]!grep -v ',Texas,' toy.csv | wc -l! print?
+
+\iftoggle{solutions}{\inred{
+\outbox{\texttt{5}}\\
+The header line plus the four rows that are not Texas.
+}}{~\spc{1.5}}
+
+\subquestionwithpoints{3} What does the following print?
+
+\begin{lstlisting}[style=sh]
+awk -F, 'NR>1 && $3=="Texas" {s+=$4; n++} END {print s/n}' toy.csv
+\end{lstlisting}
+
+\iftoggle{solutions}{\inred{
+\outbox{\texttt{187.5}}\\
+The mean of the Texas \texttt{cases}, $(200 + 150 + 230 + 170)/4 = 750/4$.
+}}{~\spc{1.5}}
+
+\subquestionwithpoints{2} What does the following print?
+
+\begin{lstlisting}[style=sh]
+sed -n '2,3p' toy.csv | sed 's/Texas/TX/'
+\end{lstlisting}
+
+\iftoggle{solutions}{\inred{
+\outbox{\texttt{2020-12-30,Harris,TX,200,4}\\
+\texttt{2020-12-30,Dallas,TX,150,3}}
+}}{~\spc{1.5}}
+
+\truefalsesubquestionwithpoints{6} \instr
+\begin{enumerate}[a.]
+\titem \lstinline[style=sh]!kill 1234! sends process 1234 a polite request to stop, which the program is allowed to ignore.
+\item \lstinline[style=sh]!kill -9 1234! gives the program a chance to clean up (close files, remove temporary data) before it stops.
+\titem Pressing Ctrl+C in a terminal is the normal way to stop the program running in the foreground of that terminal.
+\item \texttt{jobs} typed in a second terminal lists the jobs you started with \texttt{\&} in the first terminal.
+\titem A job started with \lstinline[style=sh]!nohup ./job.sh > out.log 2>&1 &! keeps running after you close the terminal you started it from.
+\titem After you detach from a \texttt{tmux} session (Ctrl+B, then d), the session and the programs running inside it keep running.
+\end{enumerate}
+
+\iftoggle{solutions}{\inred{
+(b) \texttt{kill -9} cannot be refused, but the program gets no chance to clean up. (d) \texttt{jobs} only lists the jobs of the terminal you type it in.
+}}{~\spc{0.5}}
+
+\end{enumerate}
+
+\pagebreak
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\problem This problem is about compression, file formats, data types and Parquet (Lectures 2--3).
+
+\begin{enumerate}[(a)]
+
+\truefalsesubquestionwithpoints{6} \instr
+\begin{enumerate}[a.]
+\item \texttt{tar} on its own, with no \texttt{z} (or other compressor) flag, compresses the files it packs.
+\titem \lstinline[style=sh]!tar -czf proj.tar.gz proj/! packs the folder \texttt{proj/} into one gzip-compressed archive and leaves \texttt{proj/} in place.
+\titem \lstinline[style=sh]!tar -tzf proj.tar.gz! lists what is inside the archive without unpacking it.
+\item \lstinline[style=sh]!zcat big.csv.gz | head -n 3! must decompress the whole file before it prints anything.
+\titem To send data to someone when you do not know which tools they have, \texttt{gzip} is the safest choice.
+\item \lstinline[style=sh]!gzip covid.csv! keeps \texttt{covid.csv} and creates \texttt{covid.csv.gz} next to it.
+\end{enumerate}
+
+\iftoggle{solutions}{\inred{
+(a) \texttt{tar} only bundles files into one stream. (d) the z-tools decompress as a stream, so \texttt{head} returns immediately. (f) plain \texttt{gzip} replaces the original; \texttt{-k} keeps it.
+}}{~\spc{0.5}}
+
+\truefalsesubquestionwithpoints{7} \instr
+\begin{enumerate}[a.]
+\titem A Parquet file stores the type of each column inside the file, so a reader does not have to guess.
+\titem To answer a question about two of a table's six columns, a Parquet reader can skip reading the other four.
+\item You can append a single row to an existing Parquet file cheaply, without rewriting it.
+\titem Each row group stores the minimum and maximum of every column, which lets a reader skip row groups that cannot contain a match.
+\item If the program writing a Parquet file crashes halfway, the rows written before the crash can still be read.
+\item Parquet refuses to store a negative value in a \texttt{cases} column.
+\titem Dictionary encoding stores each distinct value of a column (such as each state's name) once, plus a short code per row.
+\end{enumerate}
+
+\iftoggle{solutions}{\inred{
+(c) Parquet is write-once: changing or adding a row means rewriting the file. (e) the footer (the metadata saying where everything is) is written last, so a file without it is unreadable (\qu{magic bytes not found in footer}). (f) Parquet has types but no rules; a database can enforce rules.
+}}{~\spc{0.5}}
+
+\subquestionwithpoints{6} A university registrar keeps a table with one row per student. Its columns are:
+
+\begin{itemize}
+\item \texttt{faculty}: the student's faculty, e.g.\ \texttt{Social Sciences}, \texttt{Law} or \texttt{Medicine};
+\item \texttt{birth\_date}: the student's date of birth;
+\item \texttt{courses\_passed}: the number of courses the student has passed so far;
+\item \texttt{id\_number}: the student's nine-digit national ID number, e.g.\ \texttt{034567891};
+\item \texttt{english\_level}: the English placement level, which is \texttt{basic}, \texttt{intermediate}, \texttt{advanced} or \texttt{exempt};
+\item \texttt{commute\_km}: the distance from the student's home to campus, in kilometers.
+\end{itemize}
+
+\noindent For each column, give its statistical type (nominal, ordinal, interval, ratio discrete or ratio continuous) in the table below.
+
+\noindent{\renewcommand{\arraystretch}{1.8}%
+\begin{tabular}{|p{3.2cm}|p{\dimexpr\linewidth-3.2cm-4\tabcolsep-3\arrayrulewidth\relax}|}
+\hline
+\textbf{column} & \textbf{statistical type} \\ \hline\hline
+\texttt{faculty} & \anstext{nominal} \\ \hline
+\texttt{birth\_date} & \anstext{interval} \\ \hline
+\texttt{courses\_passed} & \anstext{ratio, discrete} \\ \hline
+\texttt{id\_number} & \anstext{nominal} \\ \hline
+\texttt{english\_level} & \anstext{ordinal} \\ \hline
+\texttt{commute\_km} & \anstext{ratio, continuous} \\ \hline
+\end{tabular}}
+
+\iftoggle{solutions}{\inred{
+\texttt{faculty} is categories with no order. \texttt{birth\_date}: differences make sense, ratios do not (nobody is \qu{twice as born}). \texttt{courses\_passed} is a count. \texttt{id\_number} is a label made of digits. \texttt{english\_level}: the levels have an order, but the gaps between them are not equal amounts.
+}}{}
+
+\subquestionwithpoints{2} In the registrar's table of the previous question, why did you pick that storage type for \texttt{id\_number} instead of integer and why?
+
+\iftoggle{solutions}{\inred{
+Text. It is a label made of digits, not a quantity: stored as an integer, \texttt{034567891} silently becomes \texttt{34567891}, and arithmetic on it (e.g.\ its mean) is meaningless.
+}}{~\spc{2}}
+
+\pagebreak
+
+\subquestionwithpoints{1} Which format is best for this task? Archiving a table for years in as little space as possible. Circle the \textbf{one} correct answer.
+\begin{enumerate}[a.]
+\item CSV
+\titem CSV compressed with \texttt{xz}
+\item JSON
+\item Parquet
+\end{enumerate}
+
+\subquestionwithpoints{1} Which format is best for this task? Handing a small table to anyone, who may open it with anything. Circle the \textbf{one} correct answer.
+\begin{enumerate}[a.]
+\titem CSV
+\item CSV compressed with \texttt{xz}
+\item JSON
+\item Parquet
+\end{enumerate}
+
+\pagebreak %this question and the next (JSON and YAML of the same record) share one page, half each
+\subquestionwithpoints{3} Here is one record in XML:
+
+\begin{lstlisting}[style=out]
+<record>
+  <county>Juab</county>
+  <state>Utah</state>
+  <cases><case>10</case><case>12</case><case>15</case></cases>
+</record>
+\end{lstlisting}
+
+\noindent Format it in JSON.
+
+\iftoggle{solutions}{\inred{
+\texttt{\{"county": "Juab", "state": "Utah", "cases": [10, 12, 15]\}}\\
+The repeated \texttt{<case>} tag is a list, so it becomes a JSON array (XML has no array of its own).
+}}{~\spc{8}}
+
+\subquestionwithpoints{2} Format the XML record of the previous question in YAML.
+
+\iftoggle{solutions}{\inred{
+\texttt{county: Juab}\\
+\texttt{state: Utah}\\
+\texttt{cases: [10, 12, 15]}\\
+(or the list written one item per line, each starting with \texttt{- }).
+}}{~\spc{8}}
+
+\end{enumerate}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\problem This problem is about working on remote machines (Lecture 4).
+
+\begin{enumerate}[(a)]
+
+\truefalsesubquestionwithpoints{6} Imagine you are ssh'ing as user \texttt{student} into a server at Amazon called \texttt{aws-1-paris.amazon.com}. \instr
+\begin{enumerate}[a.]
+\titem After the command below and successfully connecting, the commands you type run on the \texttt{aws-1-paris.amazon.com} machine, not on your own computer.
+\begin{lstlisting}[style=sh]
+ssh student@aws-1-paris.amazon.com
+\end{lstlisting}
+\item DNS turns an IP address (such as \texttt{52.47.180.50}) into a machine's name (such as \texttt{aws-1-paris.amazon.com}).
+\titem A second \texttt{rsync} of a large folder that has not changed finishes almost immediately.
+\titem The command below uploads \texttt{covid.csv} from your computer to your home folder on \texttt{aws-1-paris.amazon.com}.
+\begin{lstlisting}[style=sh]
+rsync -av covid.csv student@aws-1-paris.amazon.com:~/
+\end{lstlisting}
+\item \texttt{rsync} is better than \texttt{scp} for copying a large folder because \texttt{rsync} encrypts the data and \texttt{scp} does not.
+\item Anyone on the network between you and \texttt{aws-1-paris.amazon.com} can read everything you type in your session, since only your password is encrypted.
+\end{enumerate}
+
+\iftoggle{solutions}{\inred{
+(b) DNS goes the other way: from the name to the number. (e) both go through an encrypted \texttt{ssh} connection; \texttt{rsync} is better because it sends only what is missing or changed, so a repeated copy is fast and an interrupted one can be resumed. (f) ssh encrypts the whole session, not just the password, so anyone in between only sees scrambled bytes.
+}}{~\spc{0.5}}
+
+\end{enumerate}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\problem This problem is about getting started with PostgreSQL (Lecture 4).
+
+\begin{enumerate}[(a)]
+
+\truefalsesubquestionwithpoints{6} \instr
+\begin{enumerate}[a.]
+\item \lstinline[style=sql]!'Santa Clara' LIKE 'San %'! is true.
+\titem \lstinline[style=sql]!'San Juan' LIKE 'San %'! is true.
+\titem \lstinline[style=sql]!'san mateo' ILIKE 'San %'! is true.
+\titem \lstinline[style=sql]!'48201' LIKE '48___'! is true.
+\item \lstinline[style=sql]!'4820' LIKE '48___'! is true.
+\titem \lstinline[style=sql]!'Dallas' LIKE 'D_l%'! is true.
+\end{enumerate}
+
+\iftoggle{solutions}{\inred{
+(a) the pattern needs a space right after \texttt{San}. (e) \texttt{\_} is exactly one character, so \texttt{48\_\_\_} needs exactly 5 characters.
+}}{~\spc{0.5}}
+
+\subquestionwithpoints{2} You want a random sample of the rows of a table with $n$ rows. Give the big-O time of \lstinline[style=sql]!ORDER BY random()!.
+
+\iftoggle{solutions}{\inred{
+$O(n \log n)$: it sorts the whole table.
+}}{~\spc{1.5}}
+
+\subquestionwithpoints{2} For the same table, give the big-O time of \lstinline[style=sql]!TABLESAMPLE BERNOULLI (1)!.
+
+\iftoggle{solutions}{\inred{
+$O(n)$: it reads each row once and keeps it with probability 1\%.
+}}{~\spc{1.5}}
+
+\subquestionwithpoints{1} Is \lstinline[style=sql]!SELECT * FROM covid LIMIT 1000;! a random sample of the rows of \texttt{covid}? Circle the \textbf{one} correct answer.
+\begin{enumerate}[a.]
+\item Yes: without \texttt{ORDER BY}, Postgres returns the rows in a random order.
+\titem No: without \texttt{ORDER BY}, it usually returns the first 1000 rows on disk, in the order they were loaded.
+\item Yes, as long as the table has more than 1000 rows.
+\item No: \texttt{LIMIT} always returns the 1000 rows that were added most recently.
+\end{enumerate}
+
+\end{enumerate}
+
+\pagebreak
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\problem This problem is about SQL queries (Lectures 4--6). Here again is the file \texttt{toy.csv} from Problem 2:
+
+\input{_toy_csv}
+
+\noindent It is loaded into Postgres:
+
+\begin{lstlisting}[style=sql]
+CREATE TABLE toy (date date, county text, state text, cases integer, deaths integer);
+\copy toy FROM 'toy.csv' CSV HEADER
+\end{lstlisting}
+
+\noindent The empty \texttt{deaths} of Dallas on 2020-12-31 becomes \texttt{NULL}. For each query, state the output by filling in the blank table below the query, which has one cell for each value of the output. The first row of each table is the header row: the names of the columns, as \texttt{psql} prints them. Sometimes a column name in the header row is already filled in for you. If it is not, you need to fill it in yourself. Write \texttt{NULL} for a missing value, even though Postgres may not actually output that (\texttt{psql} shows a missing value as an empty cell). The order of rows does not matter unless there is an \texttt{ORDER BY}. If a query fails, say why.
+
+\begin{enumerate}[(a)]
+
+\subquestionwithpoints{3} State the output.
+\begin{lstlisting}[style=sql]
+SELECT count(*), count(deaths), count(DISTINCT county), count(DISTINCT (state, county))
+  FROM toy;
+\end{lstlisting}
+
+\begin{anstable}{4}{2.5cm}
+\hd{count} & \hd{count} & \hd{count} & \hd{count} \\ \hline\hline
+\ans{8} & \ans{7} & \ans{5} & \ans{6} \\ \hline
+\end{anstable}
+
+\iftoggle{solutions}{\inred{
+\texttt{count(deaths)} skips the \texttt{NULL}; county names alone count the two Washingtons once; the (state, county) tuple counts them separately.
+}}{}
+
+\subquestionwithpoints{4} There are 8 rows and only 2 of them have \texttt{deaths = 2}. State the output, and explain it.
+\begin{lstlisting}[style=sql]
+SELECT count(*) FROM toy WHERE deaths <> 2;
+\end{lstlisting}
+
+\begin{anstable}{1}{3cm}
+\hd{count} \\ \hline\hline
+\ans{5} \\ \hline
+\end{anstable}
+
+\iftoggle{solutions}{\inred{
+Not 6: for Dallas on 2020-12-31, \texttt{deaths} is \texttt{NULL}, and \texttt{NULL <> 2} is \texttt{NULL} (unknown), not true, so \texttt{WHERE} drops that row. To include it you would write \texttt{deaths <> 2 OR deaths IS NULL}.
+}}{~\spc{2}}
+
+\subquestionwithpoints{3} State the output.
+\begin{lstlisting}[style=sql]
+SELECT state, sum(cases) AS total
+  FROM toy
+  WHERE date = '2020-12-31'
+  GROUP BY state
+  HAVING count(*) >= 2
+  ORDER BY total DESC;
+\end{lstlisting}
+
+\begin{anstable}{2}{3cm}
+\ans{state} & \ans{total} \\ \hline\hline
+\ans{Texas} & \ans{400} \\ \hline
+\ans{Utah} & \ans{100} \\ \hline
+\end{anstable}
+
+\iftoggle{solutions}{\inred{
+\texttt{WHERE} keeps the six 2020-12-31 rows, \texttt{GROUP BY} makes four groups, and \texttt{HAVING} drops Ohio and Kansas, which have one row each.
+}}{}
+
+\subquestionwithpoints{4} State the output. If the missing value means \qu{unknown}, which of the two numbers is the right average?
+\begin{lstlisting}[style=sql]
+SELECT round(avg(deaths), 2), round(avg(coalesce(deaths, 0)), 2)
+  FROM toy
+  WHERE date = '2020-12-31';
+\end{lstlisting}
+
+\begin{anstable}{2}{3cm}
+\hd{round} & \hd{round} \\ \hline\hline
+\ans{3.20} & \ans{2.67} \\ \hline
+\end{anstable}
+
+\iftoggle{solutions}{\inred{
+\texttt{avg} skips the \texttt{NULL}: $16/5 = 3.2$; \texttt{coalesce} turns it into 0: $16/6 \approx 2.67$. If missing means unknown, 3.20 is right; a missing number is not a zero.
+}}{~\spc{1}}
+
+
+\subquestionwithpoints{2} The query below fails. Why?
+\begin{lstlisting}[style=sql]
+SELECT county, state, 100 * deaths / cases
+  FROM toy
+  WHERE date = '2020-12-31';
+\end{lstlisting}
+
+\iftoggle{solutions}{\inred{
+It fails with \texttt{ERROR: division by zero} because Unknown, Kansas has 0 cases.
+}}{~\spc{1}}
+
+\subquestionwithpoints{3} State the output.
+\begin{lstlisting}[style=sql]
+SELECT county, state, 100 * deaths / NULLIF(cases, 0)
+  FROM toy
+  WHERE date = '2020-12-31'
+  ORDER BY cases DESC
+  LIMIT 2;
+\end{lstlisting}
+
+\begin{anstable}{3}{3cm}
+\ans{county} & \ans{state} & \hd{?column?} \\ \hline\hline
+\ans{Harris} & \ans{Texas} & \ans{2} \\ \hline
+\ans{Dallas} & \ans{Texas} & \ans{NULL} \\ \hline
+\end{anstable}
+
+\iftoggle{solutions}{\inred{
+\texttt{ORDER BY cases DESC LIMIT 2} keeps the two rows with the most cases, Harris (230) and Dallas (170). All the columns are integers, so the division throws away the remainder: $500/230 = 2$. Dallas is \texttt{NULL} because its \texttt{deaths} is \texttt{NULL}. (\texttt{NULLIF(cases, 0)} turns the 0 cases of Unknown, Kansas into \texttt{NULL}, so the query no longer fails, but that row is not among the top 2.)
+}}{~\spc{1}}
+
+\subquestionwithpoints{3} State the output.
+\begin{lstlisting}[style=sql]
+SELECT sum(deaths)
+  FROM (SELECT deaths FROM toy WHERE state = 'Utah'
+        UNION
+        SELECT deaths FROM toy WHERE state = 'Ohio') AS t;
+\end{lstlisting}
+
+\begin{anstable}{1}{3cm}
+\hd{sum} \\ \hline\hline
+\ans{2} \\ \hline
+\end{anstable}
+
+\iftoggle{solutions}{\inred{
+Utah gives the values 2 and 0, and Ohio gives 2. \texttt{UNION} removes repeated rows, so the second 2 (a real, different row) is lost.
+}}{}
+
+\subquestionwithpoints{2} State the output, and explain why it differs from the output of the previous question.
+\begin{lstlisting}[style=sql]
+SELECT sum(deaths)
+  FROM (SELECT deaths FROM toy WHERE state = 'Utah'
+        UNION ALL
+        SELECT deaths FROM toy WHERE state = 'Ohio') AS t;
+\end{lstlisting}
+
+\begin{anstable}{1}{3cm}
+\hd{sum} \\ \hline\hline
+\ans{4} \\ \hline
+\end{anstable}
+
+\iftoggle{solutions}{\inred{
+\texttt{UNION ALL} keeps every row, including the second 2 that \texttt{UNION} threw away as a repeat, which is the right answer.
+}}{~\spc{1.5}}
+
+\subquestionwithpoints{3} State the output.
+\begin{lstlisting}[style=sql]
+SELECT county, state
+  FROM toy
+  WHERE date = '2020-12-31'
+    AND cases > (SELECT avg(cases) FROM toy WHERE date = '2020-12-31');
+\end{lstlisting}
+
+\begin{anstable}{2}{3cm}
+\ans{county} & \ans{state} \\ \hline\hline
+\ans{Harris} & \ans{Texas} \\ \hline
+\ans{Dallas} & \ans{Texas} \\ \hline
+\end{anstable}
+
+\iftoggle{solutions}{\inred{
+The inner (scalar) query runs once and returns $560/6 \approx 93.3$; only 230 and 170 are above it.
+}}{}
+
+\subquestionwithpoints{4} State the output.
+\begin{lstlisting}[style=sql]
+SELECT county, date,
+       cases - lag(cases) OVER (PARTITION BY state, county ORDER BY date) AS new_cases
+  FROM toy
+  WHERE state = 'Texas'
+  ORDER BY county, date;
+\end{lstlisting}
+
+\begin{anstable}{3}{3cm}
+\ans{county} & \ans{date} & \ans{new\_cases} \\ \hline\hline
+\ans{Dallas} & \ans{2020-12-30} & \ans{NULL} \\ \hline
+\ans{Dallas} & \ans{2020-12-31} & \ans{20} \\ \hline
+\ans{Harris} & \ans{2020-12-30} & \ans{NULL} \\ \hline
+\ans{Harris} & \ans{2020-12-31} & \ans{30} \\ \hline
+\end{anstable}
+
+\iftoggle{solutions}{\inred{
+\texttt{lag} looks at the previous row of the same county; the first day of each county has no previous row, so it is \texttt{NULL}.
+}}{}
+
+
+\subquestionwithpoints{4} The query below was meant to return the Utah and Texas rows of 2020-12-30. State the output, then fix the query.
+\begin{lstlisting}[style=sql]
+SELECT date, county, state
+  FROM toy
+  WHERE state = 'Utah' OR state = 'Texas' AND date = '2020-12-30';
+\end{lstlisting}
+
+\begin{anstable}{3}{3cm}
+\ans{date} & \ans{county} & \ans{state} \\ \hline\hline
+\ans{2020-12-30} & \ans{Harris} & \ans{Texas} \\ \hline
+\ans{2020-12-30} & \ans{Dallas} & \ans{Texas} \\ \hline
+\ans{2020-12-31} & \ans{Washington} & \ans{Utah} \\ \hline
+\ans{2020-12-31} & \ans{Juab} & \ans{Utah} \\ \hline
+\end{anstable}
+
+\iftoggle{solutions}{\inred{
+\texttt{AND} is applied before \texttt{OR}, so the condition reads \texttt{state = 'Utah' OR (state = 'Texas' AND date = '2020-12-30')}. Fix: \texttt{WHERE (state = 'Utah' OR state = 'Texas') AND date = '2020-12-30'} (or \texttt{state IN ('Utah', 'Texas') AND ...}), which returns only the 2 Texas rows.
+}}{~\spc{1.5}}
+
+\subquestionwithpoints{3} Explain why the query below fails.
+\begin{lstlisting}[style=sql]
+SELECT county FROM toy WHERE cases = (SELECT cases FROM toy WHERE state = 'Utah');
+\end{lstlisting}
+
+\iftoggle{solutions}{\inred{
+After \texttt{=} the subquery must return one value, but it returns 2 rows (\texttt{more than one row returned by a subquery}).
+}}{~\spc{1}}
+
+\subquestionwithpoints{4} State the output of the last line, and explain it.
+\begin{lstlisting}[style=sql]
+BEGIN;
+UPDATE toy SET cases = cases + 100 WHERE county = 'Juab';
+UPDATE toy SET cases = 'N/A' WHERE county = 'Unknown';
+COMMIT;
+SELECT cases FROM toy WHERE county = 'Juab';
+\end{lstlisting}
+
+\begin{anstable}{1}{3cm}
+\ans{cases} \\ \hline\hline
+\ans{10} \\ \hline
+\end{anstable}
+
+\iftoggle{solutions}{\inred{
+The second \texttt{UPDATE} fails (\texttt{'N/A'} is not an integer), which aborts the transaction, and Postgres answers the \texttt{COMMIT} with a \texttt{ROLLBACK}. A transaction is all or nothing (atomic), so the first \texttt{UPDATE} is undone too.
+}}{~\spc{1.5}}
+
+\truefalsesubquestionwithpoints{6} The query below returns, for each state, the county with the most cases on 2020-12-31, together with its cases.
+\begin{lstlisting}[style=sql]
+SELECT state, county, cases
+  FROM (SELECT state, county, cases,
+               row_number() OVER (PARTITION BY state ORDER BY cases DESC) AS r
+          FROM toy
+          WHERE date = '2020-12-31') AS t
+  WHERE r = 1
+  ORDER BY state;
+\end{lstlisting}
+
+\instr
+\begin{enumerate}[a.]
+\titem It returns one row for each state: 4 rows.
+\titem \texttt{PARTITION BY state} starts the numbering \texttt{r} again at 1 for every state.
+\item The subquery is not needed: the line below works directly on \texttt{toy}.
+\begin{lstlisting}[style=sql]
+WHERE row_number() OVER (PARTITION BY state ORDER BY cases DESC) = 1
+\end{lstlisting}
+\item The \texttt{ORDER BY cases DESC} inside \texttt{OVER (...)} sorts the final output by \texttt{cases}.
+\titem If two counties of the same state tied for the most cases, \texttt{row\_number()} would keep only one of them, while \texttt{rank()} would keep both.
+\item Unlike \texttt{GROUP BY state}, this query cannot show the county, only the state and its maximum.
+\end{enumerate}
+
+\iftoggle{solutions}{\inred{
+(c) fails with \texttt{window functions are not allowed in WHERE}: the window function is computed after \texttt{WHERE}, so it goes in a subquery in \texttt{FROM}. (d) that \texttt{ORDER BY} only decides the numbering inside each state; the output is sorted by the last line, \texttt{ORDER BY state}. (f) it is the other way round: \texttt{GROUP BY state} collapses each state to one row and loses the county, while the window function keeps every row, so the county can be shown.
+}}{~\spc{0.5}}
+
+\end{enumerate}
+
+\pagebreak
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\problem This problem is about indexes, changing tables, dates and how Postgres stores data (Lectures 5--6).
+
+\begin{enumerate}[(a)]
+
+\truefalsesubquestionwithpoints{9} \instr
+\begin{enumerate}[a.]
+\titem After \lstinline[style=sql]!CREATE INDEX ON covid (state, county);!, looking up the $k$ rows of one county takes $O(\log n + k)$ instead of $O(n)$, where $n$ is the number of rows in the table.
+\titem An index takes extra disk space and makes every \texttt{INSERT}, \texttt{UPDATE} and \texttt{DELETE} a little slower.
+\item \lstinline[style=sql]!ALTER TABLE covid ADD COLUMN notes text;! rewrites every row, so its time grows with the size of the table.
+\titem \lstinline[style=sql]!ALTER TABLE covid ALTER COLUMN cases TYPE bigint;! rewrites the whole table.
+\titem \lstinline[style=sql]!ALTER TABLE covid ADD UNIQUE (date, state, county);! builds an index automatically.
+\item A view stores a copy of its rows, so after an \texttt{UPDATE} of the underlying table the view still shows the old values.
+\item A name defined with \texttt{WITH} (a CTE) can be used again in a later, separate query.
+\titem The \texttt{covid} table in Postgres is bigger than \texttt{covid.csv} partly because every row carries a header of about 24 bytes holding transaction IDs.
+\item Inside a transaction, other users connected to the database see your changes before you \texttt{COMMIT}.
+\end{enumerate}
+
+\iftoggle{solutions}{\inred{
+(c) adding a column only changes Postgres's description of the table, a few milliseconds at any size. (f) a view is a saved query that runs again every time, so it always shows the current data. (g) a CTE lasts for one query only; a view is the saved version. (i) nobody sees the changes until the \texttt{COMMIT} (isolation).
+}}{~\spc{0.5}}
+
+\truefalsesubquestionwithpoints{5} You type the following command into \texttt{psql}, outside of a transaction. Why is it dangerous?
+\begin{lstlisting}[style=sql]
+DELETE FROM toy;
+\end{lstlisting}
+
+\instr
+\begin{enumerate}[a.]
+\titem It removes every row of \texttt{toy}, because there is no \texttt{WHERE}.
+\item \texttt{psql} first asks you to confirm, so nothing is deleted by accident.
+\titem It cannot be undone. Had you typed \texttt{BEGIN;} first, a \texttt{ROLLBACK;} would have brought the rows back.
+\item It removes the table itself, so a later \lstinline[style=sql]!SELECT * FROM toy;! fails.
+\titem A safe habit is to first run a \lstinline[style=sql]!SELECT count(*)! with the same \texttt{WHERE} you plan to use and check the number.
+\end{enumerate}
+
+\iftoggle{solutions}{\inred{
+(b) there is no question asked: \texttt{psql} deletes right away and only reports \texttt{DELETE 8}. (d) \texttt{DELETE} removes rows, not the table: the table stays, empty, and a \texttt{SELECT} returns 0 rows (\texttt{DROP TABLE} removes the table).
+}}{}
+
+\subquestionwithpoints{3} State the output by filling in the blank table below the query, as in Problem 6.
+\begin{lstlisting}[style=sql]
+SELECT DATE '2020-12-31' - DATE '2020-12-01' AS days_between,
+       DATE '2020-03-15' - 7 AS week_earlier,
+       date_trunc('month', DATE '2020-03-15')::date AS first_of_month;
+\end{lstlisting}
+
+\begin{anstable}{3}{3cm}
+\ans{days\_between} & \ans{week\_earlier} & \ans{first\_of\_month} \\ \hline\hline
+\ans{30} & \ans{2020-03-08} & \ans{2020-03-01} \\ \hline
+\end{anstable}
+
+\iftoggle{solutions}{\inred{
+A date minus a date is the number of days between them; a date minus a number goes back that many days; \texttt{date\_trunc('month', ...)} goes back to the first day of the month.
+}}{}
+
+\subquestionwithpoints{5} To find the county with the most cases in each state, a correlated subquery
+
+\begin{lstlisting}[style=sql]
+SELECT state, county, cases
+  FROM covid AS c
+  WHERE date = '2020-12-31'
+    AND cases = (SELECT max(cases)
+                   FROM covid
+                   WHERE date = '2020-12-31' AND state = c.state);
+\end{lstlisting}
+
+\noindent took minutes, while the window function version took well under a second. Why is the correlated subquery so slow?
+
+\iftoggle{solutions}{\inred{
+The inner query uses the outer row's \texttt{c.state}, so (for \texttt{max}) Postgres really runs it once per outer row: thousands of scans of the whole table, about $O(n^2)$ rows read without an index. The window function sorts the rows once, $O(n \log n)$, and then reads off the top row of each state (like one pass in \texttt{awk} that keeps the biggest value per state).
+}}{~\spc{6}}
+
+\end{enumerate}
+
+\end{document}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
+\problem Consider the following full-rank design matrix:
+
+\beqn
+\X := \bracks{\onevec_n~|~\x_{\cdot 1}~|~\ldots~|~ \x_{\cdot p}} = \threevec{\x_{1 \cdot}}{\vdots}{\x_{n \cdot}}
+\eeqn
+
+\noindent with column indices $0, 1, \ldots, p$ and row indices $1, 2, \ldots, n$. And let $\H$ be the orthogonal projection matrix (which is idempotent and symmetric) onto the column space of $\X$. We assume also a continuous (real-valued) response model which is linear in these measurements, i.e. $\Y = \X\bbeta + \berrorrv$. For the error term, we assume the \qu{core assumption},
+
+\beqn
+\berrorrv \sim \multnormnot{n}{\zerovec_n}{\sigsq \I_n} ~~~\text{where $\sigsq>0$ and thus}~~ \oneover{\sigsq} \berrorrv^\top\berrorrv \sim \chisq{n}.
+\eeqn
+
+\noindent Consider the following estimator for $\bbeta$: $\B := \XtXinvXt \Y$ and let $\Yhat := \X\B$ and $\E := \Y - \Yhat$.  We established in class that $\B \sim \multnormnot{p+1}{\bbeta}{\sigsq \XtXinv}$. We also established that $\B$ and $\E$ are independent. Let $\bv{\epsilon}$ denote the realization from $\berrorrv$.
+
+\begin{enumerate}[(a)]
+
+\subquestionwithpoints{2} Is $\B$ an unbiased estimator for $\bbeta$? Circle one: \iftoggle{solutions}{\inred{Yes}}{Yes} / No
+
+\subquestionwithpoints{2} Is $\B$ the maximum likelihood estimator for $\bbeta$? Circle one: \iftoggle{solutions}{\inred{Yes}}{Yes} / No
+
+\subquestionwithpoints{2} Is $\E$ an unbiased estimator estimator for $\sigsq$? Circle one: Yes / \iftoggle{solutions}{\inred{No}}{No}
+
+\subquestionwithpoints{2} Does $\expe{\berrorrv - \E} = \zerovec_n$? Circle one: \iftoggle{solutions}{\inred{Yes}}{Yes} / No
+\subquestionwithpoints{5} Write the $z$ test statistic for testing $H_0: \beta_{17} = 37$ assuming $\sigsq$ is known.
+
+
+\iftoggle{solutions}{\inred{
+\beqn
+&& \B \sim \multnormnot{p+1}{\bbeta}{\sigsq \XtXinv} \\
+&\mathimplies& B_{17} \sim \normnot{\beta_{17}}{\sigsq \XtXinv_{17,17}} \\
+&\mathimplies& \frac{B_{17} - \beta_{17}}{\sigma \sqrt{\XtXinv_{17,17}}} \sim \stdnormnot \\
+&\mathimplies& z = \frac{b_{17} - 37}{\sigma \sqrt{\XtXinv_{17,17}}} 
+\eeqn
+}}{~\spc{3}}
+\pagebreak
+
+\subquestionwithpoints{5} Find the distribution of $\hat{\Y}$ from the information given in the problem header and results from MATH 340. Simplify as much as possible.
+
+
+\iftoggle{solutions}{\inred{
+\beqn
+\Yhat := \X\B \sim \multnormnot{\dim\bracks{\X\B}}{(\X)\bbeta}{\sigsq (\X)\XtXinv(\Xt)} = \multnormnot{n}{\X\bbeta}{\sigsq \H}
+\eeqn
+}}{~\spc{7}}
+
+\subquestionwithpoints{8} Prove that $\berrorrv^\top(\I_n - \H)\berrorrv = $ SSE. Justify each step.
+
+\iftoggle{solutions}{\inred{
+\beqn
+\berrorrv^\top(\I_n - \H)\berrorrv &=&  \berrorrv^\top(\I_n - \H)(\I_n - \H)\berrorrv \eqncomment{since $\I_n - \H$ is idempotent} \\
+&=& \berrorrv^\top(\I_n - \H)^\top (\I_n - \H)\berrorrv  \eqncomment{since $\I_n - \H$ is symmetric} \\
+&=& ((\I_n - \H)\berrorrv)^\top (\I_n - \H)\berrorrv  \eqncomment{linear algebra identity} \\
+&=& \normsq{(\I_n - \H)\berrorrv}  \eqncomment{linear algebra identity} \\
+&=& \normsq{(\I_n - \H)(\Y - \X\bbeta)}  \eqncomment{substitution} \\
+&=& \normsq{(\I_n - \H)\Y - (\I_n - \H)\X\bbeta)}  \eqncomment{algebra} \\
+&=& \normsq{\E - \zerovec_n}  \eqncomment{symmetries from MATH 342W} \\
+&=& \E^\top \E = \sum_{i=1}^n E_i^2  \eqncomment{linear algebra identity} \\
+&=& \text{SSE} \eqncomment{by definition}
+\eeqn
+}}{~\spc{10}}
+\pagebreak
+
+
+
+
+
+\end{enumerate}
+
+
+\problem Consider the Boston Housing Data which has $n = 506$ and response \texttt{medv} with $\ybar = 22.53$ and $s_y = 9.20$. We assume the linear model is true and model \texttt{medv} using OLS on \texttt{zn + rm + nox + dis + lstat}, all continuous (non-categorical) features. Below is the $\XtXinv$ where $\X$ is the design matrix:
+
+\begin{Verbatim}[frame=single, fontsize = \small]
+            (Intercept)       zn       rm      nox      dis    lstat
+(Intercept)     0.58000  4.4e-04 -5.1e-02 -2.7e-01 -1.8e-02 -3.0e-03
+zn              0.00044  6.9e-06 -4.5e-05 -7.1e-05 -5.1e-05 -2.0e-07
+rm             -0.05100 -4.5e-05  6.9e-03  7.5e-04  6.3e-04  4.4e-04
+nox            -0.27000 -7.1e-05  7.5e-04  4.2e-01  1.5e-02 -1.9e-03
+dis            -0.01800 -5.1e-05  6.3e-04  1.5e-02  1.5e-03  4.3e-05
+lstat          -0.00300 -2.0e-07  4.4e-04 -1.9e-03  4.3e-05  8.9e-05
+\end{Verbatim}
+
+\noindent The RMSE for this regression is 5.289 and here are the slope estimates:
+
+
+\begin{Verbatim}[frame=single, fontsize = \small]
+(Intercept)          zn          rm         nox         dis       lstat 
+      16.14        0.06        4.44      -15.20       -1.44       -0.66
+\end{Verbatim}
+
+%\noindent Assume the \qu{core assumption} (see Problem 1 for its definition) except in (e,f,l,m) which make explicit a new assumption.
+
+\begin{enumerate}[(a)]
+
+\subquestionwithpoints{5} Assume that errors are independent. Given the information above, would you be able to create $\doublehat{CI}_{\beta_{\texttt{nox}}, 95\%}$, the confidence interval for the true slope parameter of the variable \texttt{nox}? If yes, then compute it below and indicate if the CI is approximate or exact. If no, explain why.
+
+\iftoggle{solutions}{\inred{
+No. In this assumption regime, we would need to use the bootstrap. The bootstrap involves resampling with replacement and fitting OLS each time. That information is not given above.
+}}{~\spc{3}}
+
+
+\subquestionwithpoints{5} Assume that errors are independent, mean zero and the errors are homoskedastic. Given the information above, would you be able to create $\doublehat{CI}_{\beta_{\texttt{nox}}, 95\%}$, the confidence interval for the true slope parameter of the variable \texttt{nox}? If yes, then compute it below and indicate if the CI is approximate or exact. If no, explain why.
+
+\iftoggle{solutions}{\inred{
+\beqn
+\doublehat{CI}_{\beta_{\texttt{nox}}, 95\%} \approx \bracks{b_{\texttt{nox}} \pm z_{97.5\%} s_e \sqrt{\XtXinv_{\texttt{nox}, \texttt{nox}}}} =  \bracks{-15.20 \pm 1.96 \cdot 5.289 \sqrt{0.42}} = \bracks{-21.92,  -8.48} 
+\eeqn
+}}{~\spc{5}}
+
+\pagebreak
+
+
+\subquestionwithpoints{5} Assume that errors are independent, mean zero and the errors are heteroskedastic. Given the information above, would you be able to create $\doublehat{CI}_{\beta_{\texttt{nox}}, 95\%}$, the confidence interval for the true slope parameter of the variable \texttt{nox}? If yes, then compute it below and indicate if the CI is approximate or exact. If no, explain why.
+
+\iftoggle{solutions}{\inred{
+No. Under the assumption of heteroskedasticity, we would need to use the Hubert-White robust sandwich estimator. This would involve using the residuals $e_1, \ldots, e_n$ to compute a diagonal matrix. We were not given that information above.
+}}{~\spc{6}}
+
+\subquestionwithpoints{5} Assume that errors are \textit{normal}, independent, mean zero and the errors are heteroskedastic. Given the information above, would you be able to create $\doublehat{CI}_{\beta_{\texttt{nox}}, 95\%}$, the confidence interval for the true slope parameter of the variable \texttt{nox}? If yes, then compute it below and indicate if the CI is approximate or exact. If no, explain why.
+
+\iftoggle{solutions}{\inred{
+No for the same reason in the previous question.
+}}{~\spc{5}}
+\pagebreak
+
+\subquestionwithpoints{5} Assume the core assumption. But now consider that the estimates in the problem header came from a ridge regression with $\lambda = 1$. Given the information above and the facts from problem 1, would you be able to create $\doublehat{CI}_{\beta_{\texttt{nox}}, 95\%}$, the confidence interval for the true slope parameter of the variable \texttt{nox}? If yes, then compute it below and indicate if the CI is approximate or exact. If no, explain why.
+
+\iftoggle{solutions}{\inred{
+No. Because we are not given hardly any of the information required to find the distribution of the \texttt{nox} slope coefficient estimator which is one dimension of the following vector rv:
+
+\beqn
+\B_{ridge} &=& \inverse{\XtX + \I_n} \Xt \Y = \inverse{\XtX + \I_n} \Xt (\X\bbeta + \berrorrv) \\
+&=& \inverse{\XtX + \I_n} \Xt \X\bbeta + \inverse{\XtX + \I_n}\berrorrv \\
+&\sim& \multnormnot{p+1}{\inverse{\XtX + \I_n} \Xt \X\bbeta}{\sigsq \inverse{\XtX + \I_n} \inverse{\XtX + \I_n}}
+\eeqn
+}}{~\spc{6}}
+
+
+\subquestionwithpoints{5} Assume the $\X$ matrix's columns were standardized so that the average of each column was zero and the standard deviation of each column was 1. Let $\lambda = 1000$. Would the slope coefficient estimates found in the problem header be expected for a lasso regression fit? Why or why not?
+
+\iftoggle{solutions}{\inred{
+No. After standardization, a large $\lambda = 1000$ will likely force the variables to zero or nor zero in a lasso.
+}}{~\spc{5}}
+\pagebreak
+
+\subquestionwithpoints{5} Assume the core assumption. Compute $\prob{R^2 > 0.9}$ under $H_0$ that all features in the model \texttt{zn, r, nox, dis, lstat} do not have any linear effect. You will need to express your answer using \texttt{pbeta($x, \alpha, \beta$)}, the CDF of the beta distribution. But each argument (i.e. $x, \alpha, \beta$) must be numeric.
+
+\iftoggle{solutions}{\inred{
+We learned in class that $R^2~|~H_0 \sim \betanot{\overtwo{p}}{\overtwo{n-(p+1)}}$ thus substituting in the direction of the integrated area, the value of $n = 506$ and the value of $p=5$,
+
+\beqn
+\cprob{R^2 > 0.9}{H_0} = 1 - \texttt{pbeta($0.9, 2.5, 250$)}
+\eeqn
+}}{~\spc{5}}
+
+\end{enumerate}
+
+\problem Consider the following survival distribution:
+
+\beqn
+Y \sim \text{Lomax}(\alpha, \beta) := \frac{\alpha}{\beta} \tothepow{1 + \frac{y}{\beta}}{-(\alpha + 1)} \indic{y > 0}
+\eeqn
+
+\noindent We will assume a restricted parameter space $\alpha > 2$, $\beta > 0$ so that the expectation and variance always exists:
+
+\beqn
+\expe{Y} = \frac{\beta}{\alpha - 1}, ~~ \var{Y} = \frac{\beta^2 \alpha}{(\alpha - 1)^2 (\alpha - 2)}
+\eeqn
+
+\noindent We would like to reparameterize the Lomax so that $\expe{Y} = \theta > 0$. We do so below:
+
+\beqn
+Y \sim \text{Lomax}(\alpha, \theta) := \frac{\alpha}{\theta(\alpha - 1)} \tothepow{1 + \frac{y}{\theta(\alpha - 1)}}{-(\alpha + 1)} \indic{y > 0}
+\eeqn
+
+\noindent We now wish to use a GLM to estimate $p$ slope coefficients $\bbeta$ using data from a matrix $\X$ defined in the problem 1 header.
+
+\begin{enumerate}[(a)]
+
+\subquestionwithpoints{5} What is an example link function $\phi$ we can use to connect $\theta$ to $\x_{i \cdot}\bbeta$ and why would your example work in this context?
+
+\iftoggle{solutions}{\inred{
+\beqn
+\theta = \phi(\x_{i \cdot}\bbeta) = e^{\x_{i \cdot}\bbeta}
+\eeqn
+
+This works because $\x_{i \cdot}\bbeta \in \reals$ and thus $e^{\x_{i \cdot}\bbeta} > 0$ which is the parameter space of $\theta$.
+}}{~\spc{4}}
+\pagebreak
+
+Regardless of your answer to the previous problem, employ $\theta = \phi(\x_{i \cdot}\bbeta) = e^{\x_{i \cdot}\bbeta}$ going forward. Also assume $Y_1, \ldots, Y_n \iid \text{Lomax}(\alpha, \theta)$ as defined in the problem header.
+
+\subquestionwithpoints{7} Write an expression below that would compute the $\B$, maximum likelihood estimator (not estimate) for vector $\bbeta$ and $A$, the maximum likelihood estimator (not estimate) for $\alpha$ as a function of $\x_{1 \cdot}, \ldots, \x_{n \cdot}, \Y$. You do not need to solve. You do not need to simplify. Assume there is \textit{no censoring}. There are many equivalent expressions that answer this question correctly.
+
+\iftoggle{solutions}{\inred{
+\beqn
+\braces{\B, A} := \argmax_{\bbeta \in \reals^p, ~\alpha > 2} \braces{\prod_{i=1}^n \frac{\alpha}{e^{\x_{i \cdot}\bbeta}(\alpha - 1)} \tothepow{1 + \frac{Y_i}{e^{\x_{i \cdot}\bbeta}(\alpha - 1)}}{-(\alpha + 1)} }
+\eeqn
+}}{~\spc{11}}
+
+
+
+\subquestionwithpoints{3} Are there any nuisance parameter(s) in this estimation? If yes, list the nuisance parameter(s). If no, write \qu{none}.
+
+\iftoggle{solutions}{\inred{
+$\alpha$
+}}{~\spc{0}}
+
+We employ the correct MLE for $\B, A$ going forward.
+
+\subquestionwithpoints{2} If there was censoring in $Y_1, \ldots, Y_n$ would the MLE expression in (b) change? Circle one: \iftoggle{solutions}{\inred{Yes}}{Yes} / No
+
+\subquestionwithpoints{2} Is $A$ asymptotically normal? Circle one: \iftoggle{solutions}{\inred{Yes}}{Yes} / No
+
+\subquestionwithpoints{2} Is $\var{A} = \var{Y}$? Circle one: Yes / \iftoggle{solutions}{\inred{No}}{No}
+
+\pagebreak
+
+We now fit the lung survival data on the uncensored observations. The response variable is days of survival. We find the following results:
+
+\begin{center}
+\begin{minipage}{13cm}
+\begin{Verbatim}[frame=single]
+                Value Std. Error     z       p
+(Intercept)  7.17e+00   1.08e+00  6.64 3.2e-11
+inst         2.05e-02   8.80e-03  2.32  0.0201
+age         -7.54e-03   8.06e-03 -0.94  0.3497
+sex          3.91e-01   1.39e-01  2.82  0.0048
+ph.ecog     -6.26e-01   1.58e-01 -3.95 7.7e-05
+ph.karno    -1.86e-02   7.67e-03 -2.43  0.0151
+pat.karno    7.68e-03   5.54e-03  1.39  0.1656
+meal.cal     7.32e-06   1.81e-04  0.04  0.9678
+wt.loss      1.10e-02   5.34e-03  2.07  0.0387
+
+Loglik(model)= -824.2   Loglik(intercept only)= -841.1
+\end{Verbatim}
+\end{minipage}
+\end{center}
+
+\subquestionwithpoints{6} Given the information above, would you be able to create $\doublehat{CI}_{\beta_{\texttt{age}}, 95\%}$, the confidence interval for the true slope parameter of the variable \texttt{age}? If yes, then compute it below to three significant digits and indicate if the CI is approximate or exact. If no, explain why.
+
+\iftoggle{solutions}{\inred{
+\beqn
+\doublehat{CI}_{\beta_{\texttt{age}}, 95\%} \approx \bracks{b_{\texttt{age}} \pm z_{97.5\%} s_{b_{\texttt{age}}}} = \bracks{-0.00754 \pm 1.96 \cdot 0.00806} = \bracks{-0.0233, 0.00826}
+\eeqn
+}}{~\spc{10}}
+\pagebreak
+
+\subquestionwithpoints{7} Test the omnibus null at the 5\% significance level. Justify each step. Here are some values of the inverse CDF of the $\chisq{df}$ distribution:
+
+\begin{center}
+\begin{minipage}{13cm}
+\begin{Verbatim}[frame=single,fontsize=\small]
+                Probability less than the critical value
+  df          0.90      0.95     0.975      0.99     0.999
+----------------------------------------------------------
+  1          2.706     3.841     5.024     6.635    10.828
+  2          4.605     5.991     7.378     9.210    13.816
+  3          6.251     7.815     9.348    11.345    16.266
+  4          7.779     9.488    11.143    13.277    18.467
+  5          9.236    11.070    12.833    15.086    20.515
+  6         10.645    12.592    14.449    16.812    22.458
+  7         12.017    14.067    16.013    18.475    24.322
+  8         13.362    15.507    17.535    20.090    26.124
+\end{Verbatim}
+\end{minipage}
+\end{center}
+
+\iftoggle{solutions}{\inred{
+Since $\doublehat{\Lambda} = 2(\natlog{\mathcal{L}_{\text{full}}} - \natlog{\mathcal{L}_{\text{reduced}}})$ and these log likelihood values are given in the parameter estimate table, we then calculate $\doublehat{\Lambda} = 2(-824.2 - -841.1) = 33.8 > \chisq{8, 95\%} = 15.507$ as determined from the $\chi^2$ table above since we have 8 features we are zeroing out, we reject $H_0$.
+}}{~\spc{8}}
+
+\subquestionwithpoints{5} Predict the number of days of survival for someone with inst = 1, age = 75 but all other measurements are zero.
+
+\iftoggle{solutions}{\inred{
+\beqn
+\hat{y}_\star = e^{\x_\star \b} = e^{b_0 + b_{\text{inst}} (1) + b_{\text{age}} (75)} = e^{7.17 + 0.0205 (1) + -0.00754 (75)} = e^{6.625} = 753.7~ \text{days}
+\eeqn
+}}{~\spc{4}}
+
+
+\end{enumerate}
+
+\end{document}
