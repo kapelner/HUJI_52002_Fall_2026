@@ -17,6 +17,7 @@
 \documentclass[12pt]{article}
 
 \include{preamble}
+\usepackage[normalem]{ulem} %\sout for a struck-out choice (the preamble redefines soul's \st as "s.t."); normalem keeps \emph as italics
 
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -155,9 +156,9 @@
 \renewcommand{\problem}{\Needspace{28\baselineskip}\global\examfirstquestiontrue\oldproblem}
 %extra space before each question (but the first of a problem), per form: the forms whose questions would end early get
 %their questions spread out so that every form fills all 20 numbered pages (set by trying values; see \permutationversion)
-%working ranges found (forms A, B, C, D): exam 0-0.75, 0.42-0.47, 0-0.40, 0.45-0.75 cm; key 0-1.2+, 0.20-0.45, 0.70-0.90, 0.15-1.10 cm
+%working ranges found (forms A, B, C, D): exam 0-0.75, 0.42-0.47, 0-0.40, 0.45-0.75 cm; key 0-1.2+, 0.20-0.45, 0.20-0.50 (after the 2026-11-29 edits; was 0.70-0.90), 0.15-1.10 cm
 \newcommand{\examextraspace}{\iftoggle{solutions}%
-  {\ifcase\versionindex 0.40cm\or 0.35cm\or 0.80cm\or 0.60cm\fi}%key
+  {\ifcase\versionindex 0.40cm\or 0.35cm\or 0.50cm\or 0.60cm\fi}%key
   {\ifcase\versionindex 0.40cm\or 0.45cm\or 0.20cm\or 0.60cm\fi}}%exam
 \newcommand{\examquestionspace}[1]{\ifexamfirstquestion\global\examfirstquestionfalse\else\vspace{\examextraspace}\Needspace{#1\baselineskip}\fi}
 \let\oldsubquestionwithpoints\subquestionwithpoints
@@ -797,7 +798,11 @@ Either reason will receive full credit. Grading: 1 point for \qu{text} and 2 poi
 \noindent Format it in JSON.
 
 \iftoggle{solutions}{\inred{
-\texttt{\{"state": "Idaho", "county": "Franklin", "deaths": [1, 2, 3, 3]\}}
+Either without the outer \texttt{record} key:\\
+\texttt{\{"state": "Idaho", "county": "Franklin", "deaths": [1, 2, 3, 3]\}}\\[0.5em]
+or with it:\\
+\texttt{\{"record": \{"state": "Idaho", "county": "Franklin", "deaths": [1, 2, 3, 3]\}\}}\\
+Both receive full credit. XML must have one named root element, but JSON does not need one, so both are valid ways to represent the same data.
 }}{~\spc{8}}
 
 \subquestionwithpoints{4} Format the XML record of the previous question in CSV that does not drop any data. Hint: there are two acceptable answers.
@@ -920,7 +925,7 @@ SELECT * FROM covid WHERE fips = '48201';
 \end{lstlisting}
 
 \iftoggle{solutions}{\inred{
-$O(\log n)$: the index is a sorted B-tree, so Postgres walks down its few levels to the first \texttt{'48201'} in $O(\log n)$ steps and then reads the 10 matching rows, a fixed number that does not grow with $n$. (In general, with $k$ matching rows it is $O(\log n + k)$.)
+$O(\log n)$: the index is a sorted B-tree, so Postgres walks down its few levels to the first \texttt{'48201'} in $O(\log n)$ steps and then reads the 10 matching rows, a fixed number that does not grow with $n$. (In general, with $k$ matching rows it is $O(\log n + k)$.) $O(\log n + 10)$ is the same as $O(\log n)$, just not simplified, so both receive full credit.
 }}{~\spc{2}}
 \end{questionsrc}
 
@@ -1146,7 +1151,7 @@ it is the other way round: \texttt{row\_number()} gives tied rows different numb
 \begin{enumerate}[(a)]
 
 \begin{questionsrc}
-\truefalsesubquestionwithpoints{5} You have a large CSV file of the covid data and must choose between analyzing it with \lstinline[style=sh]!awk! and loading it into Postgres. \instr
+\truefalsesubquestionwithpoints{4} You have a large CSV file of the covid data and must choose between analyzing it with \lstinline[style=sh]!awk! and loading it into Postgres. \instr
 \begin{choices}[3] %another seed, so that form A does not leave choices in their written places
 \begin{choicesrc}
 \titem \lstinline[style=sh]!awk! reads the file one line at a time and keeps only what its program stores, such as a running total, so it never needs to load the whole file.
@@ -1164,8 +1169,11 @@ it keeps only the running total, so its memory stays the same whether the file h
 to \texttt{awk} a date is just text; date arithmetic needs the shell's \texttt{date} command (or a database).
 \end{choiceexpl}
 \begin{choicesrc}
-\titem With an index on \texttt{(state, county)}, Postgres can find one county's rows without reading the whole table, while \lstinline[style=sh]!awk! must read the whole file again for every question it answers.
+\item \sout{With an index on \texttt{(state, county)}, Postgres can find one county's rows without reading the whole table, while \texttt{awk} must read the whole file again for every question it answers.} %dropped after the exam: not graded, and its 1 point removed from the question
 \end{choicesrc}
+\begin{choiceexpl}
+this choice was dropped and is not graded. When filtering on \texttt{county} alone without \texttt{state}, with an index where \texttt{state} is the leading column and \texttt{county} is the second column, Postgres would either have to traverse the entire B-tree or perform a sequential scan, and we have no guarantee which option Postgres will choose. Therefore we cannot say with confidence that it will not read all of the table's rows.
+\end{choiceexpl}
 \begin{choicesrc}
 \item For a table that several people change at the same time while others query it, a CSV file processed with \lstinline[style=sh]!awk! works as well as a Postgres table.
 \end{choicesrc}
