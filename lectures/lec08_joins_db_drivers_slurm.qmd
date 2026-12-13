@@ -65,11 +65,11 @@ SELECT count(*)
 SELECT count(*) --equivalently, as we'll see
   FROM state_county AS sc
   JOIN daily_counts AS d 
-  ON sc.county_id = d.county_id 
+  ON sc.county_id = d.county_id       -- these are called the "join columns" or "join keys"
   WHERE d.date = '2020-12-31';        -- 3245
 ```
 
-In the join statement, there's a table that comes before the join (the left side of the operator) and a table that comes after the join (the right side of the operator) to make `A join B` where A above is state_county = sc and B above is daily_counts = d. "Left" and "right" say where the two tables are *written* in the join's output: the left table comes before the word `JOIN`, the right table after it. he phrase after the `ON` keyword determines the boolean "condition of joining" and without `ON` postgres throws an error. We'll explain this shortly. For an `A INNER JOIN B ON <condition>` where A's columns come first and the B's columns follow. Switching to `B INNER JOIN A ON <condition>` changes nothing but the layout: where B's columns come first and the A's columns follow. The resulting row data is equivalent.
+In the join statement, there's a table that comes before the join (the left side of the operator) and a table that comes after the join (the right side of the operator) to make `A join B` where A above is state_county = sc and B above is daily_counts = d. "Left" and "right" say where the two tables are *written* in the join's output: the left table comes before the word `JOIN`, the right table after it. he phrase after the `ON` keyword determines the boolean "join condition" (or "join predicate") and without `ON` postgres throws an error. We'll explain this shortly. For an `A INNER JOIN B ON <condition>` where A's columns come first and the B's columns follow. Switching to `B INNER JOIN A ON <condition>` changes nothing but the layout: where B's columns come first and the A's columns follow. The resulting row data is equivalent.
 
 How does `ON` work?
 1. sc.county_id = d.county_id: for each county in sc, we locate all candidate partners in d (all of its days).
@@ -496,7 +496,52 @@ The SQL `ibis` writes is uglier than ours, a derived table inside a derived tabl
 This subsection is FYI reading only: it will not be tested.
 :::
 
-NOT COVERED: A third style is the **ORM** ("object-relational mapper"), such as SQLAlchemy and Django in Python (and ActiveRecord in Ruby on Rails). An ORM maps each *table* to a *class* and each *row* to an *object* of that class: you write a `County` class once, and `counties` rows come back as `County` objects whose attributes are the columns, `county.name` and `county.fips`. Foreign keys become attributes too. Declare that `counties.state_id` points at `states` (Lecture 6), and `county.state.name` follows it to the right `states` row for you: the ORM writes the join behind the scenes. Saving works the same way in reverse: change `county.name` and save it (`county.save()` in Django, `session.commit()` in SQLAlchemy), and the ORM writes the `UPDATE`. The difference from `dbplyr` and `ibis` is the goal. Those build a *query* and hand you back a data frame for analysis, while an ORM gives *application code* (a web site, say) objects to work with one at a time, which is why it is what most web applications use.
+A third style is the **ORM** ("object-relational mapper"), such as SQLAlchemy and Django in Python (and ActiveRecord in Ruby on Rails). An ORM maps each *table* to a *class* and each *row* to an *object* of that class: you write a `County` class once, and `counties` rows come back as `County` objects whose attributes are the columns, `county.name` and `county.fips`. Foreign keys become attributes too. Declare that `counties.state_id` points at `states` (Lecture 6), and `county.state.name` follows it to the right `states` row for you: the ORM writes the join behind the scenes. Saving works the same way in reverse: change `county.name` and save it (`county.save()` in Django, `session.commit()` in SQLAlchemy), and the ORM writes the `UPDATE`. The difference from `dbplyr` and `ibis` is the goal. Those build a *query* and hand you back a data frame for analysis, while an ORM gives *application code* (a web site, say) objects to work with one at a time, which is why it is what most web applications use.
+
+Here is what that looks like in Django for the `states` and `counties` tables of Lecture 7. (Not runnable here: Django is not installed, and a real Django project needs more setup than this.) First, one class per table and one attribute per column:
+
+```{python}
+# models.py
+from django.db import models
+
+class State(models.Model):
+    name = models.TextField(unique=True)
+    class Meta:
+        db_table = "states"     # use the existing table...
+        managed = False         # ...and never create or alter it
+
+class County(models.Model):
+    state = models.ForeignKey(State, on_delete=models.PROTECT)   # the column state_id
+    name  = models.TextField()
+    fips  = models.TextField(null=True)
+    class Meta:
+        db_table = "counties"
+        managed = False
+```
+
+Then rows come back as objects, and the ORM writes the SQL (shown in the comments):
+
+```python
+harris = County.objects.get(name="Harris", state__name="Texas")
+# SELECT counties.* FROM counties INNER JOIN states ON counties.state_id = states.id
+#  WHERE counties.name = 'Harris' AND states.name = 'Texas'      (an error unless exactly one row)
+harris.fips              # '48201'
+harris.state.name        # 'Texas', from a second query: SELECT ... FROM states WHERE id = ...
+harris.fips = "48201"    # e.g., fill in a missing code
+harris.save()            # UPDATE counties SET state_id = ..., name = 'Harris', fips = '48201' WHERE id = ...
+
+from django.db.models import Count
+top = State.objects.annotate(n_counties=Count("county")).order_by("-n_counties")[:3]
+print(top.query)         # like show_query: SELECT states.id, states.name, COUNT(counties.id) AS n_counties
+                         #  FROM states LEFT OUTER JOIN counties ON ... GROUP BY ... ORDER BY n_counties DESC LIMIT 3
+
+for c in County.objects.all():                    # 1 query for all the counties...
+    print(c.name, c.state.name)                   # ...plus 1 more query PER county for its state: thousands of queries
+for c in County.objects.select_related("state"):  # the fix: 1 query, with the JOIN
+    print(c.name, c.state.name)
+```
+
+The last loop is the classic ORM trap mentioned below: `c.state.name` looks like reading an attribute, but each one is a trip to the database.
 
 
 
@@ -620,7 +665,7 @@ Because the $x$'s we collected cannot explain the full phenomenon. Many other th
 
 We wish to understand this phenomenon more, so we build a "model" $g$ which approximates $f$. Models have two purposes:
 
-### Purpose 1: Inference
+#### Purpose 1: Inference
 
 Inference seeks to understand *how* the $x$'s affect $y$. Since $f$ is unknown and could be arbitrarily complicated, the first step is to approximate $f$ by a simple functional form $h$ in which the contribution of each $x$ is clearly defined:
 
@@ -628,13 +673,13 @@ $$
 y = h(x_1, \ldots, x_p) + \varepsilon
 $$
 
-For example, if $y$ is an interval (continuous) variable, the classic choice is the linear model
+For example, if $y$ is a continuous numeric variable (interval or continuous ratio, in Lecture 3's vocabulary), the classic choice is the "linear model"
 
 $$
 y = \beta_0 + \beta_1 x_1 + \ldots + \beta_p x_p + \varepsilon
 $$
 
-where $\beta_j$ is the change in $y$ for a one-unit increase in $x_j$ with the other $x$'s held fixed. The $\beta$'s are the **estimands** (also called **parameters**): the inferential targets we would like to estimate. They are unknown, just as $f$ is. The error $\varepsilon$ now holds both $\delta$ and the gap $f - h$ between the true function and our simple form (a misspecification error). Thus $\varepsilon$'s are larger in magnitude on average than the $\delta$'s since they contain two sources of error: ignorance and misspecification.
+where $\beta_j$ is the difference in the average $y$ between two groups of rows whose $x_j$ differs by one unit and whose other $x$'s are the same. This is an association, not a causal effect: with observational data (like `covid`), $\beta_j$ does not say what would happen to $y$ if we went out and raised $x_j$ by one. Causal claims need a randomized experiment or extra assumptions. The $\beta$'s are the **estimands** (also called **parameters**): the inferential targets we would like to estimate. They are unknown, just as $f$ is. The error $\varepsilon$ now holds both $\delta$ and the gap $f - h$ between the true function and our simple form (a misspecification error). We assume $\delta$ averages to zero at every setting of the $x$'s (no loss: any nonzero average could be moved into $f$). Then the $\varepsilon$'s are larger in magnitude on average (in mean squared size) than the $\delta$'s since they contain two sources of error: ignorance and misspecification.
 
 After estimating the estimands from the $n$ rows of data, we get our model, which is a fitted function $g$:
 
@@ -642,11 +687,29 @@ $$
 y = g(x_1, \ldots, x_p) + e = b_0 + b_1 x_1 + \ldots + b_p x_p + e
 $$
 
-The $b$'s are the **estimates** of the $\beta$'s, and the $e$'s are called **residuals**: what is left of each $y$ after subtracting the fit. $e$'s are larger in magnitude than $\varepsilon$'s as they contain a third source of error: estimation error. Typical ways of estimating $b$'s are linear regression (OLS, ordinary least squares), weighted least squares (when some rows are noisier than others), penalized regression (ridge or lasso), robust regression (which downweights outliers), quantile regression (which models a quantile of $y$ such as the median instead of its mean) and Bayesian regression (which puts a prior on the $\beta$'s). When $y$ is not interval, $h$ changes but the idea does not: logistic regression for a binary $y$, Poisson or negative binomial regression for a count $y$, beta regression for a proportion $y$ and survival models such as Weibull regression for a survival time-to-event $y$.
+The $b$'s are the **estimates** of the $\beta$'s, and the $e$'s are called **residuals**: what is left of each $y$ after subtracting the fit. On new rows not used for fitting, the $e$'s are larger in magnitude on average than the $\varepsilon$'s as they contain a third source of error: estimation error (the $b$'s are not exactly the $\beta$'s).
 
-Inference then asks how close the $b$'s are likely to be to the $\beta$'s (standard errors, confidence intervals, hypothesis tests).
+There are many ways to estimate the $\beta$'s of the same linear model $h$:
 
-### Purpose 2: Prediction
+* ordinary least squares (OLS),
+* weighted least squares (when some rows are noisier than others),
+* penalized regression (ridge or lasso),
+* robust regression (which downweights outliers),
+* quantile regression (which models a quantile of $y$ such as the median instead of its mean), and
+* Bayesian regression (which puts a prior on the $\beta$'s).
+
+These are all "linear regression": they share the same $h$ and differ only in how they get the $b$'s from the data.
+
+When $y$ is binary, a count, a proportion or a time until an event, the linear $h$ is a poor choice (it can predict values $y$ cannot take, such as negative counts or proportions above 1) and a different $h$ is used with a linear component within (called a "generalized linear model"), and the idea does not really change: 
+
+* logistic regression for a binary $y$, 
+* Poisson or negative binomial regression for a count $y$, 
+* beta regression for a proportion $y$ and 
+* survival models such as Weibull regression for a survival time-to-event $y$.
+
+Inference then asks "how close the $b$'s are likely to be to the $\beta$'s?" This is why you calculate all the usual suspects: standard errors, confidence intervals and hypothesis tests' p-values.
+
+#### Purpose 2: Prediction
 
 Prediction is finding a $g$ that approximates $f$ well, so that
 
@@ -654,24 +717,38 @@ $$
 y = g(x_1, \ldots, x_p) + e
 $$
 
-where the $e$'s are again called **residuals**. Here we do not care whether $g$ is simple or whether its pieces mean anything; we care only that $g(x_1, \ldots, x_p)$ lands close to $y$, especially for new rows we have not seen yet. This is the famous "machine learning for tabular data" setting. Methods here include:
+where the $e$'s are again called **residuals**. Here we do not care whether $g$ is simple or whether its pieces mean anything; we care only that $g(x_1, \ldots, x_p)$ lands close to $f(x_1, \ldots, x_p)$ which is the best you can do to predict $y$, especially for new rows we have not seen yet. The same three sources of error make up prediction residuals: ignorance ($\delta$), misspecification (how far the best $g$ of the chosen kind is from $f$) and estimation (how far our fitted $g$ is from that best one). Flexible methods shrink misspecification but grow estimation error or vice versa. 
+
+This is the ubiquitous "machine learning for tabular data" setting. Methods here include:
 
 * all the regressions of the inference section (now used only for their predictions),
-* $k$-nearest neighbors for $y$ nominal or interval,
+* $k$-nearest neighbors for $y$ nominal or continuous,
 * decision trees, random forests and gradient-boosted trees (XGBoost, LightGBM, CatBoost) for any type of $y$,
-* support vector machines for $y$ nominal (originally binary; more than two levels by combining binary fits) or interval (support vector regression), and
+* support vector machines for $y$ nominal (originally binary; more than two levels by combining binary fits) or continuous (support vector regression), and
 * neural networks for any type of $y$.
 
-On tables, gradient-boosted trees and random forests are usually the ones to beat, and "AutoML" tools fit many of these and keep whichever predicts best on held-out rows.
+On tables, gradient-boosted trees and random forests are usually difficult to beat, and "AutoML" tools fit many of these and keep whichever predicts best on held-out rows. People also use "ensemble models" (for any type of $y$), which combine the predictions of several of the models above. Random forests and gradient-boosted trees are themselves ensembles of many trees.
 
+## Big picture of the course
 
+It's now emerging what this course is about. It's big data as the entire full "stack"
 
+::: {style="text-align: center"}
+a server running the linux operating system with postgres and R / Python installed\
+↓\
+dynamically changing big data sets housed in normalized form in a postgres database\
+↓\
+cleaning using views\
+↓\
+fits in memory? → database adapters to connect to R / Python → data frame → imputation → predictive / inferential modeling\
+too big? → compute in the database, stream in chunks, sample, or use a Slurm cluster
+:::
 
-## Big picture plan
+You use `ssh` to connect to the server. You use `git` as source control at every level of that stack (server configuration, SQL code, cleaning / imputation code, modeling code). Every part of the stack is free and open source.
 
-We will be using database adapters as we "put it all together": from databases -> cleaning -> predictive modeling / inferential modeling using R and/or Python. 
+We are missing a few pieces now. The first is data frames (table storage) in R / Python. Imputation I'll cover but unsure how much time to devote to it. If I go through it quickly it will be a "FYI" section and won't be on the homework and exam. The next large piece is *predictive / inferential modeling* for big data. We'll need some theory there and some nice tricks and approximations.
 
-# Data Frames in R and Python
+# Different Data Frames in R and Python
 
 ::: {.callout-note}
 ## Not covered on the exam
