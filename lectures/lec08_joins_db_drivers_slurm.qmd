@@ -21,11 +21,36 @@ psql lec04
 \pset pager off
 ```
 
+Let's remind ourselves of what the normalized covid data looks like:
+
+```sql
+\dt
+-- NOTE: we left in the raw data from the CSV in table "covid" but we won't be using it anymore
+SELECT * FROM states       LIMIT 5;
+SELECT * FROM counties     LIMIT 5;
+SELECT * FROM daily_counts LIMIT 5;
+```
+
+What are the relationships among these normalized tables?
+
+* states:counties        "has ..."
+* counties:states        "has ..."
+* daily_counts:counties  "has ..."
+* counties:daily_counts  "has ..."
+* daily_counts:states    
+* states:daily_counts    
+
+Since states:counties will frequently be joined, we created at convenience view that decomps that operation (see last lecture)
+
+```sql
+SELECT * FROM state_county LIMIT 5;
+```
+
 # Table Joins (continued)
 
 ## `INNER JOIN` and `LEFT JOIN`
 
-`JOIN` is short for `INNER JOIN`: it keeps only the pairs that match, so a row with no partner in the other table silently disappears. A `LEFT JOIN` (short for `LEFT OUTER JOIN`) keeps every row of the table on its left, and where it has no partner it fills the right table's columns with `NULL`. `INNER JOIN` and `LEFT JOIN` cover 99% of every join you will write. 
+`JOIN` is short for `INNER JOIN`: it keeps only the pairs that match, so a row with no partner in the other table silently disappears. 
 
 E.g., which counties reported on 2020-12-31?
 
@@ -35,74 +60,100 @@ SELECT count(*)
 -- INNER: only counties that have a count on that day
 SELECT count(*)
   FROM state_county AS sc
-  JOIN daily_counts AS d ON d.county_id = sc.county_id AND d.date = '2020-12-31';        -- 3245
+  JOIN daily_counts AS d 
+  ON sc.county_id = d.county_id AND d.date = '2020-12-31';        -- 3245
+SELECT count(*) --equivalently, as we'll see
+  FROM state_county AS sc
+  JOIN daily_counts AS d 
+  ON sc.county_id = d.county_id 
+  WHERE d.date = '2020-12-31';        -- 3245
+```
+
+In the join statement, there's a table that comes before the join (the left side of the operator) and a table that comes after the join (the right side of the operator) to make `A join B` where A above is state_county = sc and B above is daily_counts = d. "Left" and "right" say where the two tables are *written* in the join's output: the left table comes before the word `JOIN`, the right table after it. he phrase after the `ON` keyword determines the boolean "condition of joining" and without `ON` postgres throws an error. We'll explain this shortly. For an `A INNER JOIN B ON <condition>` where A's columns come first and the B's columns follow. Switching to `B INNER JOIN A ON <condition>` changes nothing but the layout: where B's columns come first and the A's columns follow. The resulting row data is equivalent.
+
+How does `ON` work?
+1. sc.county_id = d.county_id: for each county in sc, we locate all candidate partners in d (all of its days).
+2. AND d.date = '2020-12-31' narrows that subset (in covid, that is narrowing one row since the daily_counts are by county-date).
+3. For INNER JOIN: If the subset in step 2 goes empty, the sc row disappears! This why the narrowing in step 2 can be placed in the `ON` or equivalently in the `WHERE` which runs after the `JOIN`.
+
+Now that we've gone through the syntax, you can answer the question: what happened to 3273 - 3245 = 28 state-counties?
+
+
+
+
+
+What if we don't want to drop any state-counties? We use the `LEFT JOIN` (short for `LEFT OUTER JOIN`) which keeps every row of the table on its left, and where it has no partner it fills the right table's columns with `NULL`. `JOIN` and `LEFT JOIN` cover 99% of every join you will write.
+
+
+```sql
 -- LEFT: every county, with NULL cases where it has no count on that day
 SELECT count(*)
   FROM state_county AS sc
-  LEFT JOIN daily_counts AS d ON d.county_id = sc.county_id AND d.date = '2020-12-31';   -- 3273
+  LEFT JOIN daily_counts AS d 
+  ON sc.county_id = d.county_id AND d.date = '2020-12-31';   -- 3273
 ```
 
-28 counties are in the left join but not in the inner one. 
+How does `ON` work here?
+1. sc.county_id = d.county_id: for each county in sc, we locate all candidate partners in d (all of its days).
+2. AND d.date = '2020-12-31' narrows that subset (in covid, that is narrowing one row since the daily_counts are by county-date).
+3. For LEFT JOIN: the same as before, except if the subset goes empty in step 2, the sc row is still kept once, with NULLs for d.
 
-To see them, run the same `LEFT JOIN` and sort the rows with no partner to the top. Their `d` columns came back `NULL`, and `NULLS FIRST` (from the window functions section) puts them first:
+What happens if we do the following?
+
+```sql
+SELECT count(*) --equivalently, as we'll see
+  FROM state_county AS sc
+  LEFT JOIN daily_counts AS d 
+  ON sc.county_id = d.county_id 
+  WHERE d.date = '2020-12-31';        -- 3245
+```
+
+
+
+
+As all d rows have a county, it will turn this query into an INNER JOIN. That third step is why putting the date test in ON differs from putting it in WHERE. In ON, narrowing a county's subset down to nothing still keeps the county. In WHERE, the date test runs after step 3 and removes the NULL-padded rows.
+
+What's the meaning of the terms `INNER` and `OUTER` and why do you not need to specify them? In Codd's original relational algebra (1970) there was only "join". It was `INNER` and it matched pairs and nothing else. Unmatched rows silently vanishing was soon recognized as a problem. He fixed it in 1979 (the RM/T paper, "Extending the database relational model to capture more meaning") and called it the "outer" join: a join that also keeps the tuples lying "outside" the matched part. Once "outer join" existed, the plain join needed a name to distinguish it. "Inner join" was coined after the fact as the opposite of outer. SQL-92 then standardized both keywords, made INNER optional (so JOIN alone means inner), and made `OUTER` optional when `LEFT` (and `RIGHT`) are specified. So, that's why SQL syntax is a confusing mess!
+
+For a `A LEFT JOIN B ON <condition>` does the position of A, B matter?
+
+
+
+
+
+Yes, because the left table is the one whose unmatched rows are kept. You can think of A as the "first-class citizen". No rows can be dropped from A. 
+
+Do joins have anything to do with the table relationships from the previous lecture? Of course! The most typical join is `ON A.primary_key = B.foreign_key`, i.e., following a one-to-many relationship. This relationship has a A = the "one" side and a B = the "many" side. The "one" side is the table whose rows each match many rows of the other table, and it is referenced by a foreign key. The "many" side holds the foreign key. In the queries above, `state_county` is the "one" side (each county appears once) and `daily_counts` is the "many" side (each county has one row per day). You will also hear these called the **parent** table and the **child** table. The two pairs of words are independent: `state_county LEFT JOIN daily_counts` puts the "one" side on the left, and `daily_counts LEFT JOIN state_county` puts it on the right. The first form, "one" `LEFT JOIN` "many", is by far the most common idiom: it keeps every county, including those with no daily counts at all, and attaches their daily counts where they exist. The second form is rarely useful. Every daily count has a county (because the foreign key guarantees it at the structural contract level) so nothing on the left is ever unmatched and this `LEFT JOIN` returns exactly the same rows as an `INNER JOIN`.
+
+Let's return to the LEFT JOIN and see those null subsets as 28 counties are in the left join but not in the inner one. To see them, we sort the rows with no partner to the top. Their `d` columns came back `NULL`, and `NULLS FIRST` puts them first:
 
 ```sql
 SELECT sc.state, sc.county, d.cases
   FROM state_county AS sc
-  LEFT JOIN daily_counts AS d ON d.county_id = sc.county_id AND d.date = '2020-12-31'
+  LEFT JOIN daily_counts AS d 
+  ON sc.county_id = d.county_id AND d.date = '2020-12-31'
   ORDER BY d.county_id NULLS FIRST, sc.state                -- d.county_id is NULL only where there is no partner on that day
   LIMIT 33;                                                  -- Arizona Unknown NULL, California Unknown NULL, Colorado Unknown NULL
 ```
 
-All 28 are "Unknown" rows. "Unknown" is not a county: it is where a state puts cases whose county it does not know yet, and the cases move to their real county once it is found. These 28 states had no such cases left by December 31, so they sent no Unknown row that day. The same question with `NOT EXISTS` from the subqueries section, `SELECT count(*) FROM state_county AS sc WHERE NOT EXISTS (SELECT * FROM daily_counts AS d WHERE d.county_id = sc.county_id AND d.date = '2020-12-31')`, also gives 28.
-
-## Possible Pitfall: multiple rows for each row in the left table
-
-A join along a one-to-many relationship repeats the "one" side once for each of its matches. That is what a join is supposed to do, but it is easy to forget when you add a table "just to have it":
-
-```sql
--- how many counties does Texas have?
-SELECT count(*)
-  FROM state_county
-  WHERE state = 'Texas';                                    -- 255 (254 counties and "Unknown")
--- the rows themselves: each county once
-SELECT state, county
-  FROM state_county
-  WHERE state = 'Texas'
-  ORDER BY county
-  LIMIT 3;                                                  -- Texas Anderson, Texas Andrews, Texas Angelina
--- the same, with daily_counts joined in as well
-SELECT count(*)
-  FROM state_county AS sc
-  JOIN daily_counts AS d ON d.county_id = sc.county_id
-  WHERE sc.state = 'Texas';                                 -- 67002: every county once per day it reported
--- the rows themselves: now each county repeats, once per day
-SELECT sc.state, sc.county, d.date
-  FROM state_county AS sc
-  JOIN daily_counts AS d ON d.county_id = sc.county_id
-  WHERE sc.state = 'Texas'
-  ORDER BY sc.county, d.date
-  LIMIT 3;                                                  -- Texas Anderson three times, on its first three days
-```
-
-The second query is not wrong SQL: it counts county-days. But if you meant to query counties individually (instead of days), the answer is about 263x too big, and nothing warns you. The same happens to `sum()`: any column of the "one" side, summed after the join, is added once per match. This is the most common bug in real-world joins. Two habits catch it: join only the tables the question needs, and check `count(*)` before and after adding a join. If the row count jumped, ask whether it should have. (Here `count(DISTINCT sc.county_id)` would also repair the second query, giving 255 again, but the better fix is to leave `daily_counts` out.)
+All 28 are "Unknown" rows. I looked up what "Unknown" means in the covid data. It is not a county: it is where a state puts cases whose county it does not know yet (I should not have put that on the midterm!), and the cases move to their real county once it is found.
 
 ## Self-joins
 
 A **self-join** joins a table to itself. Name the table twice in `FROM`, under two different aliases, and treat the two copies as if they were two tables. It is how you follow a self-referential key (an employee's row next to their manager's row, through `manager_id`), and it can also put a row next to a related row of the same table. Here each day of Harris County sits next to the day before (`p`, for "previous"), so `d.cases - p.cases` is that day's new cases:
 
 ```sql
--- INNER:
-SELECT d.date, d.cases AS total_cases, p.cases AS prev_cases, d.cases - p.cases AS new_cases
+SELECT sc.state, sc.county, d.date, d.cases AS total_cases, p.cases AS prev_cases, d.cases - p.cases AS new_cases
   FROM daily_counts AS d
-  JOIN daily_counts AS p ON p.county_id = d.county_id AND p.date = d.date - 1   -- the same table, a second time
+  JOIN daily_counts AS p 
+  ON p.county_id = d.county_id AND p.date = d.date - 1   -- the same table, a second time
   JOIN state_county AS sc ON sc.county_id = d.county_id
   WHERE sc.state = 'Texas' AND sc.county = 'Harris'
   ORDER BY d.date
   LIMIT 3; 
 ```
 
- Joins are on table A and B. A self-join is not a special different kind of join as it just sets B = A.  
+Joins are on table A and B. A self-join is not a special different kind of join; it just sets B = A.  
 
 Anything wrong with this join above? Anything we can correct?
 
@@ -113,19 +164,23 @@ Anything wrong with this join above? Anything we can correct?
 
 
 ```sql
--- LEFT:
-SELECT d.date, d.cases AS total_cases, p.cases AS prev_cases, d.cases - p.cases AS new_cases
+SELECT sc.state, sc.county, d.date, d.cases AS total_cases, p.cases AS prev_cases, d.cases - p.cases AS new_cases
   FROM daily_counts AS d
   LEFT JOIN daily_counts AS p ON p.county_id = d.county_id AND p.date = d.date - 1
   JOIN state_county AS sc ON sc.county_id = d.county_id
   WHERE sc.state = 'Texas' AND sc.county = 'Harris'
   ORDER BY d.date
-  LIMIT 3;                                                  -- starts on Harris's first day, with prev_cases and new_cases NULL
+  LIMIT 4;                                                  -- starts on Harris's first day, with prev_cases and new_cases NULL
 ```
 
-On 2020-12-31 both give Harris 1054 new cases. Self joins can be inner or left by the same rule as we discussed above, namely whether the rows without a partner should stay. The left one matches `lag()` from the window functions section of Lecture 6, which also keeps every row and gives `NULL` on the first day. The inner one silently drops each county's first day, and in the `employees` table it would drop the boss, whose `manager_id` is `NULL`.
+The second query (the left join) matches `lag()` from the window functions section of Lecture 6, which also keeps every row and gives `NULL` on the first day. The inner one silently drops each county's first day, and in the `employees` table it would drop the boss, whose `manager_id` is `NULL`.
 
-One difference from `lag()` remains even with `LEFT JOIN`. `p.date = d.date - 1` means "the calendar day before", while `lag()` means "the previous row". If a county skipped a day, the self-join finds no partner and gives `NULL`, while `lag()` reaches back to the last day the county did report. So that's an advantage to self-join.
+Why is this self join better than the `lag()` query from lecture 6?
+
+
+
+
+`p.date = d.date - 1` means "the calendar day before", while `lag()` means "the previous row". If a county skipped a day, the self-join finds no partner and gives `NULL`, while `lag()` reaches back to the last day the county did report regardless of the specific date which is not what you want!
 
 ## Other joins
 
@@ -133,44 +188,10 @@ We will not be covering these in class, but you should know about them if you pl
 
 * **`RIGHT JOIN`** keeps every row of the *right* table instead. It is a `LEFT JOIN` with the tables swapped, and almost nobody writes it: swap the tables and use `LEFT JOIN`.
 * **`FULL OUTER JOIN`** keeps the unmatched rows of *both* tables, with `NULL`s on whichever side is missing. It is the tool for reconciling two lists, e.g. two versions of a customer list: which entries are only in the old one, only in the new one, or in both.
-* **`CROSS JOIN`** has no `ON` at all: it is simply a carteisan product; it pairs every row with every row, $n \times m$ rows. That sounds useless, but it builds a complete grid. Every county crossed with every day of December 2020 (`generate_series` makes the days) is 101,463 county-days, and a `LEFT JOIN` of `daily_counts` onto that grid shows that 860 of them were never reported:
+* **`CROSS JOIN`** has no `ON` at all: it is simply a cartesian product; it pairs every row with every row, $n \times m$ rows. That sounds useless, but it builds a complete grid. Every county crossed with every day of December 2020 (`generate_series` makes the days) is 101,463 county-days, and a `LEFT JOIN` of `daily_counts` onto that grid shows that 860 of them were never reported.
 
-```sql
-SELECT count(*)
-  FROM state_county AS sc
-  CROSS JOIN generate_series(date '2020-12-01', date '2020-12-31', interval '1 day') AS g(day);   -- 101463 = 3273 counties x 31 days
--- the grid's county-days with no report: d.county_id is NULL only where the LEFT JOIN found no partner
-SELECT *
-  FROM state_county AS sc
-  CROSS JOIN generate_series(date '2020-12-01', date '2020-12-31', interval '1 day') AS g(day)
-  LIMIT 10;
-SELECT sc.state, sc.county, g.day::date AS day, d.cases, d.deaths            -- ::date, since generate_series with an interval makes timestamps
-  FROM state_county AS sc
-  CROSS JOIN generate_series(date '2020-12-01', date '2020-12-31', interval '1 day') AS g(day)
-  LEFT JOIN daily_counts AS d ON d.county_id = sc.county_id AND d.date = g.day
-  WHERE d.cases IS NULL
-  ORDER BY sc.state, sc.county, day
-  LIMIT 3;                                                  -- Arizona Unknown 2020-12-01, 2020-12-02, 2020-12-03
-SELECT count(*)
-  FROM state_county AS sc
-  CROSS JOIN generate_series(date '2020-12-01', date '2020-12-31', interval '1 day') AS g(day)
-  LEFT JOIN daily_counts AS d ON d.county_id = sc.county_id AND d.date = g.day
-  WHERE d.county_id IS NULL;                                -- 860 county-days
--- which counties, and how many days each
-SELECT sc.state, sc.county, count(*) AS days_missing, min(g.day)::date AS first_missing, max(g.day)::date AS last_missing
-  FROM state_county AS sc
-  CROSS JOIN generate_series(date '2020-12-01', date '2020-12-31', interval '1 day') AS g(day)
-  LEFT JOIN daily_counts AS d ON d.county_id = sc.county_id AND d.date = g.day
-  WHERE d.county_id IS NULL
-  GROUP BY sc.state, sc.county
-  ORDER BY days_missing DESC, sc.state;                     -- 31 counties: Arizona Unknown 31 2020-12-01 2020-12-31, ...
-```
 
-31 counties miss at least one day of December, 26 of them all 31 days. All but one are "Unknown" rows again, the same story as the 28 above. The one real county is Kalawao, Hawaii, one of the smallest counties in the US (fewer than a hundred residents), whose first report in December came on the 10th.
-
-Which column to test for `NULL` matters. After a `LEFT JOIN`, test a column of the right table that can *never* be `NULL` in a real row, such as its key, as above. Even with matches, some rows still have `NULL`'s e.g. `d.cases IS NULL` happens to give 860. A key column gives the right answer for any data.
-
-Can you do this using bash?
+Can you do joins using bash?
 
 Yes, imagine `state_county` and `daily_counts` as two CSV files. Linux has a command for exactly this, `join`: it pairs the lines of two files whose join field is equal, like `JOIN ... ON`. It has one requirement: both files must be **sorted** on the join field, because it walks down the two files at once, line by line, like `comm` from Lecture 5. That is the third way of matching rows, a **merge join**, which Postgres also uses. Its options map onto SQL directly: no option is an inner join, `-a 1` also prints the unmatched lines of file 1 (a `LEFT JOIN`), `-v 1` prints *only* those (the 28 counties above), and `-a 1 -a 2` would be a `FULL OUTER JOIN`. `-1` and `-2` say which field of each file to join on (the first, if left out), `-o` which fields to print (`2.3` is field 3 of file 2), and `-` stands for the input from a pipe. Again, none of the following is covered in this course. It's just FYI because it shows that linux is highly developed and can do any query SQL can do.
 
@@ -192,11 +213,8 @@ join -t, state_county_by_id.csv dec31_by_county.csv | wc -l                     
 join -t, -a 1 state_county_by_id.csv dec31_by_county.csv | wc -l                   # 3273
 # only the unmatched counties: -v 1 keeps only those, and field 3 is the county name
 join -t, -v 1 state_county_by_id.csv dec31_by_county.csv | cut -d, -f3 | sort | uniq -c   # 28 Unknown
-# pitfall 1: LEFT JOIN with all the days, then the date test afterwards (like WHERE) loses the unmatched counties again
+# pitfall: LEFT JOIN with all the days, then the date test afterwards (like WHERE) loses the unmatched counties again
 join -t, -a 1 state_county_by_id.csv daily_by_county.csv | awk -F, '$5=="2020-12-31"' | wc -l   # 3245
-# pitfall 2: Texas counties, then Texas counties joined with all their days
-awk -F, '$2=="Texas"' state_county_by_id.csv | wc -l                               # 255
-awk -F, '$2=="Texas"' state_county_by_id.csv | join -t, - daily_by_county.csv | wc -l   # 67002
 rm state_county*.csv daily*.csv dec31_by_county.csv
 ```
 
@@ -205,6 +223,23 @@ rm state_county*.csv daily*.csv dec31_by_county.csv
 Before we venture into more advanced SQL with multiple tables, let's talk about how the real world interacts with postgres. Generally speaking, not all work is done inside the postgres prompt. Other programs connect to postgres directly and they write "embedded SQL" or abstract away the SQL using a database model. We will see it now in both Python and R. Of course similar connections exist for Java, C++, etc, about every modern language has this ability.
 
 Every language does it the same way. A library called a **driver** (or **adapter**, or **client library**) opens a connection to the Postgres server, sends it the text of an SQL statement, and turns the rows that come back into the language's own data types, e.g. a data frame in R and a list of tuples in Python (which you can turn into a `pandas` DataFrame). Each language also has a standard **database API** that all its drivers follow, so the code looks the same whatever the database: **DB-API 2.0** in Python and **DBI** in R. You already installed both drivers in `setup_docs/03_software_setup_common.qmd`: `psycopg` for Python (in the `pip install` line of your `bigdata` environment) and `RPostgres` for R, which also brings `DBI` (and `dplyr` and `dbplyr` come with the `tidyverse`). If `import psycopg` or `library(RPostgres)` fails, go back to that document and rerun its install commands. The Postgres server must be running, as it is whenever `psql` works.
+
+
+## Cleaning and Normalized Data
+
+Should you join the normalized tables first and clean the joined result, or clean each table first and then join? 
+
+
+
+
+
+Standard practice is to **clean each normalized table first, then join the cleaned tables**, for these main reasons:
+
+1. **Each fix happens once.** A misspelled state name is one row of `states`, but in a joined view it appears in every county-day row, 67,002 times for Texas. Fix the source row, and every query that joins it sees the fix.
+2. **Joins depend on clean keys.** A join only matches keys that are equal. A `'Texas '` with a trailing space or a mistyped `county_id` silently fails to match: the row disappears from an `INNER JOIN` or comes back with `NULL`s from a `LEFT JOIN`. Cleaning after the join is too late.
+3. **Duplicates multiply.** A county that appears twice in `counties` doubles every one of its daily counts after the join. Removing duplicates before joining is much easier than finding them afterwards.
+
+The exception is a check that only makes sense across rows or tables: a county's cumulative `cases` that drops from one day to the next (a self-join, as above), or a state total that does not equal the sum of its counties. You need a join to *find* these problems, but you still *fix* them in the base table.
 
 
 
@@ -401,7 +436,7 @@ What the numbers say:
 None of this changes the rule above. A faster driver brings the whole table over about 2 times faster, but sending only the answer was about 50 times faster even on this small table, and the gap grows with the table. These were run with `psycopg` 3.3.6, `asyncpg` 0.32.0, ConnectorX 0.4.6 and ADBC 1.13.0 in Python, and `RPostgres`, `adbcpostgresql` 0.25.0 and `adbi` 0.1.3 in R, on the laptop of the benchmarks in the Data Frames unit below.
 
 
-## SQL Database Abstraction
+## SQL Database Abstraction with Query Builders
 
 The second style is to not write SQL at all. With the `dbplyr` package (part of the `tidyverse`), `tbl(con, "covid")` stands for the table in the database, and ordinary `dplyr` verbs on it are translated into SQL. Nothing is computed in R:
 
@@ -453,7 +488,33 @@ con.disconnect()
 
 The SQL `ibis` writes is uglier than ours, a derived table inside a derived table with the throwaway aliases `t0`, `t1` and `t2`, but Postgres's planner turns it into the same plan.
 
-A third style is the **ORM** ("object-relational mapper"), such as SQLAlchemy and Django in Python (and ActiveRecord in Ruby on Rails). An ORM maps each *table* to a *class* and each *row* to an *object* of that class: you write a `County` class once, and `counties` rows come back as `County` objects whose attributes are the columns, `county.name` and `county.fips`. Foreign keys become attributes too. Declare that `counties.state_id` points at `states` (Lecture 6), and `county.state.name` follows it to the right `states` row for you: the ORM writes the join behind the scenes. Saving works the same way in reverse: change `county.name` and save it (`county.save()` in Django, `session.commit()` in SQLAlchemy), and the ORM writes the `UPDATE`. The difference from `dbplyr` and `ibis` is the goal. Those build a *query* and hand you back a data frame for analysis, while an ORM gives *application code* (a web site, say) objects to work with one at a time, which is why it is what most web applications use.
+
+## SQL Database Abstraction with ORMs
+
+::: {.callout-note}
+## Not covered on the exam
+This subsection is FYI reading only: it will not be tested.
+:::
+
+NOT COVERED: A third style is the **ORM** ("object-relational mapper"), such as SQLAlchemy and Django in Python (and ActiveRecord in Ruby on Rails). An ORM maps each *table* to a *class* and each *row* to an *object* of that class: you write a `County` class once, and `counties` rows come back as `County` objects whose attributes are the columns, `county.name` and `county.fips`. Foreign keys become attributes too. Declare that `counties.state_id` points at `states` (Lecture 6), and `county.state.name` follows it to the right `states` row for you: the ORM writes the join behind the scenes. Saving works the same way in reverse: change `county.name` and save it (`county.save()` in Django, `session.commit()` in SQLAlchemy), and the ORM writes the `UPDATE`. The difference from `dbplyr` and `ibis` is the goal. Those build a *query* and hand you back a data frame for analysis, while an ORM gives *application code* (a web site, say) objects to work with one at a time, which is why it is what most web applications use.
+
+
+
+## Why clean in SQL and not in R or Python?
+
+Every step of the cleaning pipeline of Lecture 7 can also be done in R or Python, once the data has been pulled in through a database driver. `dplyr` or `data.table` in R and `pandas` in Python have a ready-made function for each of them: dropping exact duplicates, keeping the newest row per key, computing flags with a lag, and turning sentinels into missing values. Still, SQL is often preferred for the rule-based steps, for these reasons:
+
+* **Always current.** A view is recomputed on every query, so tomorrow's feed is cleaned the moment it arrives. A script has to be rerun, and the cleaned file it wrote goes stale in between.
+* **The data does not have to fit in memory.** `pandas`, `dplyr` and `data.table` hold the whole table in RAM, and it first has to travel over the network to get there. The database works on disk with its indexes, next to the data, and sends back only the answer, as in "Let the database do the work" above. For big data, this is often what decides it.
+* **Language-neutral.** One team member uses R, another Python, a third a BI tool (like Tableau/PowerBI). SQL is the one language all of them can read and query.
+* **One copy of the rules.** Cleaning scripts in R, Python, BI tools get copied from project to project and drift apart, until two analysts report two different numbers from the same raw table.
+* **Dashboards read from the database.** BI tools such as Tableau and Power BI connect straight to the database and are usually pointed at a view, so they show the cleaned data without any extra work. Both also have their own cleaning tools (Tableau Prep, Power BI's Power Query), but rules written there usually live inside that tool (a Prep flow, a Power BI report), where no R or Python user can see or reuse them. Cleaning in a view keeps the dashboard and the analysis consistent.
+* **Auditable.** The raw table is never touched, and every rule is a short, readable line in a view. Tools like dbt (which we won't cover) add version control and tests on top.
+
+R and Python are the better choice for what SQL does badly: model-based imputation (`mice`, `missForest`), fuzzy matching with dedicated libraries, heavy text parsing, and exploratory plots to find the problems in the first place. The usual pattern combines the two. SQL views do low-level rule-based cleaning like we saw in Lecture 7, and R or Python pulls the last view through a driver for modeling.
+
+
+# The Big Picture so far
 
 Here are all the pieces together, from your code down to the files on disk. Whichever of the three styles you pick, what reaches Postgres is always SQL text: the styles differ only in who writes that text and in what form the rows come back. `psql` is not an API but a program like yours, except that you type the SQL yourself. It skips the API layer and goes straight to **libpq**, the C library that `psycopg` and `RPostgres` are built on, so from libpq down everything is shared:
 
@@ -512,7 +573,7 @@ Here are all the pieces together, from your code down to the files on disk. Whic
 
 The convenience of all three has a price: when a query is slow you have to read the SQL they generated (`show_query` in `dbplyr`, `ibis.to_sql` in `ibis`, the query log in an ORM) to see why, so you still need to know SQL. ORMs in particular make it easy to write a loop such as "for each county, print `county.state.name`", which quietly sends one query per county which is extremely inefficient. I have so many of my own stories about this!
 
-## Conclusion of Postgres and the SQL unit as itself
+## Conclusion of Postgres and SQL
 
 How large is the postgres software package (not including any databases)? Add it up, with `du` ("disk usage") for the program files and the database itself for your data:
 
@@ -529,26 +590,86 @@ That is a lot of space for a program whose job is to store rows in a table. But 
 - **Many users at once:** many programs reading and writing the same tables at once without corrupting them.
 - **A query language** instead of one-off shell pipelines: SQL, with joins, grouping and sorting, and a planner that picks how to run each query.
 
-PostgreSQL grew out of research at Berkeley in the 1980s and has had decades of engineering since. Nobody would write all of that again for one analysis. It's another "truly amazing" piece of software, a pinnacle of human achievement.
+PostgreSQL grew out of research at Berkeley in the 1980s and has had decades of engineering since. Nobody would write all of that again for one analysis. It's another "truly amazing" piece of software.
 
 But not every job needs a heavyweight server running on linux. When one analyst queries data that mostly gets read, not written, a lightweight database is often enough, and for analytics the most popular is **DuckDB**. It has no server: it is a program you run from the shell, much as you run `psql`, or a library you load inside Python or R through its own driver (in R, only the `dbConnect(...)` line changes). A whole database is one file, or no file at all. It speaks almost the same SQL as Postgres, so the queries of this unit, window functions included, mostly run unchanged, and it can query a CSV or Parquet file directly, without loading it first. Its storage is columnar (Lecture 6), which makes it very fast for aggregates over a few columns of many rows. What it gives up is the "many users at once" point above: it is not built for many programs writing to the same tables. Since it is close to a drop-in replacement for the more universal, full-featured, robust Postgres you now know, we will not cover it separately.
 
-## Why clean in SQL and not in R or Python?
+## Statistics: Prediction and Inference
 
-Every step of the cleaning pipeline of Lecture 7 can also be done in R or Python, once the data has been pulled in through a database driver. `dplyr` or `data.table` in R and `pandas` in Python have a ready-made function for each of them: dropping exact duplicates, keeping the newest row per key, computing flags with a lag, and turning sentinels into missing values. Still, SQL is often preferred for the rule-based steps, for these reasons:
+We'll dip into knowledge from all your other statistics and machine learning courses now.
 
-* **Always current.** A view is recomputed on every query, so tomorrow's feed is cleaned the moment it arrives. A script has to be rerun, and the cleaned file it wrote goes stale in between.
-* **The data does not have to fit in memory.** `pandas`, `dplyr` and `data.table` hold the whole table in RAM, and it first has to travel over the network to get there. The database works on disk with its indexes, next to the data, and sends back only the answer, as in "Let the database do the work" above. For big data, this is often what decides it.
-* **Language-neutral.** One team member uses R, another Python, a third a BI tool (like Tableau/PowerBI). SQL is the one language all of them can read and query.
-* **One copy of the rules.** Cleaning scripts in R, Python, BI tools get copied from project to project and drift apart, until two analysts report two different numbers from the same raw table.
-* **Dashboards read from the database.** BI tools such as Tableau and Power BI connect straight to the database and are usually pointed at a view, so they show the cleaned data without any extra work. Both also have their own cleaning tools (Tableau Prep, Power BI's Power Query), but rules written there usually live inside that tool (a Prep flow, a Power BI report), where no R or Python user can see or reuse them. Cleaning in a view keeps the dashboard and the analysis consistent.
-* **Auditable.** The raw table is never touched, and every rule is a short, readable line in a view. Tools like dbt (which we won't cover) add version control and tests on top.
+Back in Lecture 3 we explained that the scientific endeavor uses data for one of two goals, **prediction** or **inference**, and that under either goal one column of the table is special. That column is the **output** (AKA response, outcome, endpoint, label, target, dependent variable), written $y$. The other columns are the **inputs** (AKA covariates, predictors, features, regressors, independent variables), written $x_1, \ldots, x_p$. The vocabulary table there gave the words each field uses for the same rectangle: $n$ rows, one $y$ column and $p$ $x$ columns. It is the goal that makes a column the response, not the data itself. The covid dataset had no such implicit goal, so there was no response.
 
-R and Python are the better choice for what SQL does badly: model-based imputation (`mice`, `missForest`), fuzzy matching with dedicated libraries, heavy text parsing, and exploratory plots to find the problems in the first place. The usual pattern combines the two. SQL views do low-level rule-based cleaning like we saw in Lecture 7, and R or Python pulls the last view through a driver for modeling.
+Now think of $y$ as a **phenomenon** in the world that we wish to explain e.g. a county's new cases tomorrow, a patient's blood pressure, the price a house sells for. We suppose it is generated as
+
+$$
+y = f(x_1, \ldots, x_p) + \delta
+$$
+
+where $f$ is a function we do not know and never get to see. All we have is the data: $n$ rows of $y$ alongside $x_1, \ldots, x_p$.
+
+Why is there a $\delta$? Why not simply $y = f(x_1, \ldots, x_p)$?
+
+
+
+
+
+Because the $x$'s we collected cannot explain the full phenomenon. Many other things drive $y$ that are not columns in our table: maybe nobody measured them, maybe nobody can measure them, maybe nobody even knows they matter! This is why $\delta$ is frequently called "error due to ignorance". We are simply ignorant of other drivers that cause $y$. This is why two rows with exactly the same $x_1, \ldots, x_p$ can still have different $y$'s, and $\delta$ is the name for that leftover part of $y$ that $f$ cannot account for. For a county's new cases, $x$'s like population, date and state leave out how many people wore masks, how much testing was done, and whether there was a large wedding last weekend; all of that ends up in $\delta$.
+
+### Models
+
+We wish to understand this phenomenon more, so we build a "model" $g$ which approximates $f$. Models have two purposes:
+
+### Purpose 1: Inference
+
+Inference seeks to understand *how* the $x$'s affect $y$. Since $f$ is unknown and could be arbitrarily complicated, the first step is to approximate $f$ by a simple functional form $h$ in which the contribution of each $x$ is clearly defined:
+
+$$
+y = h(x_1, \ldots, x_p) + \varepsilon
+$$
+
+For example, if $y$ is an interval (continuous) variable, the classic choice is the linear model
+
+$$
+y = \beta_0 + \beta_1 x_1 + \ldots + \beta_p x_p + \varepsilon
+$$
+
+where $\beta_j$ is the change in $y$ for a one-unit increase in $x_j$ with the other $x$'s held fixed. The $\beta$'s are the **estimands** (also called **parameters**): the inferential targets we would like to estimate. They are unknown, just as $f$ is. The error $\varepsilon$ now holds both $\delta$ and the gap $f - h$ between the true function and our simple form (a misspecification error). Thus $\varepsilon$'s are larger in magnitude on average than the $\delta$'s since they contain two sources of error: ignorance and misspecification.
+
+After estimating the estimands from the $n$ rows of data, we get our model, which is a fitted function $g$:
+
+$$
+y = g(x_1, \ldots, x_p) + e = b_0 + b_1 x_1 + \ldots + b_p x_p + e
+$$
+
+The $b$'s are the **estimates** of the $\beta$'s, and the $e$'s are called **residuals**: what is left of each $y$ after subtracting the fit. $e$'s are larger in magnitude than $\varepsilon$'s as they contain a third source of error: estimation error. Typical ways of estimating $b$'s are linear regression (OLS, ordinary least squares), weighted least squares (when some rows are noisier than others), penalized regression (ridge or lasso), robust regression (which downweights outliers), quantile regression (which models a quantile of $y$ such as the median instead of its mean) and Bayesian regression (which puts a prior on the $\beta$'s). When $y$ is not interval, $h$ changes but the idea does not: logistic regression for a binary $y$, Poisson or negative binomial regression for a count $y$, beta regression for a proportion $y$ and survival models such as Weibull regression for a survival time-to-event $y$.
+
+Inference then asks how close the $b$'s are likely to be to the $\beta$'s (standard errors, confidence intervals, hypothesis tests).
+
+### Purpose 2: Prediction
+
+Prediction is finding a $g$ that approximates $f$ well, so that
+
+$$
+y = g(x_1, \ldots, x_p) + e
+$$
+
+where the $e$'s are again called **residuals**. Here we do not care whether $g$ is simple or whether its pieces mean anything; we care only that $g(x_1, \ldots, x_p)$ lands close to $y$, especially for new rows we have not seen yet. This is the famous "machine learning for tabular data" setting. Methods here include:
+
+* all the regressions of the inference section (now used only for their predictions),
+* $k$-nearest neighbors for $y$ nominal or interval,
+* decision trees, random forests and gradient-boosted trees (XGBoost, LightGBM, CatBoost) for any type of $y$,
+* support vector machines for $y$ nominal (originally binary; more than two levels by combining binary fits) or interval (support vector regression), and
+* neural networks for any type of $y$.
+
+On tables, gradient-boosted trees and random forests are usually the ones to beat, and "AutoML" tools fit many of these and keep whichever predicts best on held-out rows.
+
+
+
 
 ## Big picture plan
 
-We will be using database adapters as we "put it all together": from databases -> cleaning -> predictive modeling / inferential modeling using R and/or Python. That's when we'll dip into knowledge from all your other statistics and machine learning courses.
+We will be using database adapters as we "put it all together": from databases -> cleaning -> predictive modeling / inferential modeling using R and/or Python. 
 
 # Data Frames in R and Python
 
@@ -726,6 +847,8 @@ Benchmarks are a snapshot, not a ranking for all time. These were run on one 12-
 * **Already in R, data in the millions of rows:** `dplyr` for readability. Switch to `data.table` when it gets slow.
 * **Already in Python:** `pandas` is what every tutorial and most libraries expect (`scikit-learn`, `statsmodels`, plotting). Reach for `polars` when the data is large, and convert with `.to_pandas()` at the end if a library needs it.
 * **Bigger than memory, or shared:** keep it in the database and pull only the answer (the "Let the database do the work" section above).
+
+
 
 # Crash course in Slurm and scheduling jobs on a shared supercomputer
 
