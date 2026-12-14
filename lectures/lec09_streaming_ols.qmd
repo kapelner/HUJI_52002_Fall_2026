@@ -16,104 +16,134 @@ Now we want to fit models, for the two main goals of statistics: inference and p
 
 The plan:
 
+0. A review of inference from Lecture 8, the setting OLS lives in.
 1. OLS with matrices, the way you learned it in your regression course.
 2. How long it takes, in terms of $n$ (rows) and $p$ (columns), and a simulation that measures it.
 3. Why adding a row does not mean starting over.
 4. Fitting OLS on a million rows streamed out of Postgres.
 
-# OLS regression with matrices
+# Review: inference (Lecture 8)
 
-We have $n$ observations. Each has a response $y_i$ and $p$ features $x_{i1}, \ldots, x_{ip}$. Add a first column as a constant 1 for the intercept. Stack them into the $n \times (p + 1)$ **design matrix** $X$ (row $i$ is the row vector $x_i^\top$) and the response vector $y$ of length $n$:
+Recall the setup of the modeling unit of Lecture 8. The response $y$ is a phenomenon in the world which is a function of the $p$ observed covariates collected in a table
 
 $$
-X = \begin{bmatrix}
-1 & x_{12} & \cdots & x_{1p} \\
-1 & x_{22} & \cdots & x_{2p} \\
+y = f(x_1, \ldots, x_p) + \delta
+$$
+
+where $f$ is unknown and $\delta$ is the "error due to ignorance": everything that drives $y$ but is not among the $p$ covariates in our table. 
+
+**Inference** seeks to understand *how* the $x$'s affect $y$. Since $f$ could be arbitrarily complicated, we approximate it by a simple functional form $h$ in which each $x_j$'s contribution is clearly defined. For a continuous $y$, the classic choice of $h$ is the linear model
+
+$$
+\begin{aligned}
+y &= h(x_1, \ldots, x_p) + \varepsilon \\
+  &= \beta_0 + \beta_1 x_1 + \ldots + \beta_p x_p + \varepsilon
+\end{aligned}
+$$
+
+where
+
+* The $\beta$'s are the **estimands** (also called **parameters**), the unknown inferential targets. $\beta_j$ is the difference in the average $y$ between two groups of rows whose $x_j$ differs by one unit and whose other $x_{-j}$'s are the same. Usually $\beta_j$ this is an "association", not a "causal effect". If you're interested in what that difference really means, I'm teaching a whole course on it next semester.
+* The error $\varepsilon$ holds two sources of error: ignorance ($\delta$) and **misspecification** (the gap $f - h$ between the true function and the linear form). So the $\varepsilon$'s are larger in mean absolute size than the $\delta$'s.
+* Estimating the $\beta$'s from the $n$ rows of data gives the **estimates** $b_0, b_1, \ldots, b_p$ and the fitted model $g$:
+
+  $$
+  \begin{aligned}
+  y &= g(x_1, \ldots, x_p) + e \\
+    &= b_0 + b_1 x_1 + \ldots + b_p x_p + e
+  \end{aligned}
+  $$
+
+* The $e$'s are the **residuals**. They add a third source of error, **estimation** error (since the estimate $b_j$ is not exactly the $\beta_j$). On new rows the $e$'s are larger on average than the $\varepsilon$'s; on the rows used for fitting they are smaller, because the fit chases the noise in those very rows.
+* Inference then asks how close the $b$'s are to the $\beta$'s: standard errors, confidence intervals and p-values from hypothesis tests.
+
+How to do the estimation (how to compute the $b$'s)?
+
+There are many algorithms used to compute the $b$'s for the same linear $h$ (OLS, least absolute deviation, weighted least squares, ridge and lasso, robust, quantile, Bayesian). The oldest and most used is **ordinary least squares (OLS)**, and it is what we will discuss in this lecture. 
+
+Let's quickly remind ourselves on how to compute OLS. You've seen this in previous classes so we won't rederive it from first principles rigorously.
+
+We have $n$ observations. Each has a response $y_i$ and $p$ features $x_{i1}, \ldots, x_{ip}$. Add a first column as a constant 1 for the intercept. Let $p_0 := p + 1$ be the number of columns once the intercept is included. Stack them into the $n \times p_0$ **design matrix** $\mathbf{X}$ (row $i$ is the row vector $\mathbf{x}_i^\top$) and the response vector $\mathbf{y}$ of length $n$. We also define vectors for the $\boldsymbol{\beta}$'s and the $\mathbf{b}$'s:
+
+$$
+\mathbf{X} = \begin{bmatrix}
+1 & x_{11} & \cdots & x_{1p} \\
+1 & x_{21} & \cdots & x_{2p} \\
 \vdots & \vdots & \ddots & \vdots \\
-1 & x_{n2} & \cdots & x_{np}
+1 & x_{n1} & \cdots & x_{np}
 \end{bmatrix},
 \qquad
-y = \begin{bmatrix} y_1 \\ y_2 \\ \vdots \\ y_n \end{bmatrix}.
+\mathbf{y} = \begin{bmatrix} y_1 \\ y_2 \\ \vdots \\ y_n \end{bmatrix},
+\qquad
+\boldsymbol{\beta} = \begin{bmatrix} \beta_0 \\ \beta_1 \\ \vdots \\ \beta_p \end{bmatrix},
+\qquad
+\mathbf{b} = \begin{bmatrix} b_0 \\ b_1 \\ \vdots \\ b_p \end{bmatrix}.
 $$
 
-OLS picks the coefficient vector $b$ that makes the sum of squared errors (SSE)
-
-$$\text{SSE}(b) = \lVert y - Xb \rVert^2$$ 
-
-as small as possible. Setting the vector derivative with respect to $b$ to the $p+1$-dim zero vector and solving gives the ordinary least squared (OLS) solution
+Both coefficient vectors have length $p_0$, one entry per column of $\mathbf{X}$. We can now write the linear model and its fit in vector form, with $\boldsymbol{\varepsilon}$ and $\mathbf{e}$ the length-$n$ vectors of errors and residuals:
 
 $$
-b = (X^\top X)^{-1} X^\top y.
+\begin{aligned}
+\mathbf{y} &= h(\mathbf{X}) + \boldsymbol{\varepsilon} \\
+           &= \mathbf{X}\boldsymbol{\beta} + \boldsymbol{\varepsilon} \\[1ex]
+\mathbf{y} &= g(\mathbf{X}) + \mathbf{e} \\
+           &= \mathbf{X}\mathbf{b} + \mathbf{e}
+\end{aligned}
 $$
 
 
-which exists as long as $X^\top X$ is invertible (no column of $X$ is a linear combination of the others). This also implies that you need more observations than the number of features + 1.
+OLS picks the coefficient vector $\mathbf{w}$ that makes the sum of squared errors (SSE)
 
-Let's do it by hand in R on a small simulated data set, where we know the true coefficients are $(3, 2, -1, 0.5)$:
+$$
+\text{SSE}(\mathbf{w}) = \lVert \mathbf{y} - \mathbf{X}\mathbf{w} \rVert^2
+$$ 
 
-```{r}
-set.seed(52002)
-n <- 1000
-x1 <- rnorm(n)
-x2 <- rnorm(n)
-x3 <- runif(n)
-y <- 3 + 2 * x1 - 1 * x2 + 0.5 * x3 + rnorm(n)
+as small as possible:
 
-X <- cbind(1, x1, x2, x3)       # the design matrix: n x p = 1000 x 4, with the column of 1s
-dim(X)
+$$
+\mathbf{b} = \underset{\mathbf{w} \in \mathbb{R}^{p_0}}{\arg\min} \; \text{SSE}(\mathbf{w})
+$$
 
-XtX    <- t(X) %*% X            # p x p = 4 x 4
-Xty    <- t(X) %*% y            # p x 1 = 4 x 1
-XtXinv <- solve(XtX)            # solve(A) with one argument is the inverse of A
-b      <- XtXinv %*% Xty        # p x 1: the OLS coefficients
-b                               # close to 3, 2, -1, 0.5 (x3 is the least precise: it only ranges from 0 to 1)
-```
+(read "$\mathbf{b}$ is the vector $\mathbf{w}$ of length $p_0$ that gives the smallest SSE"). Setting the vector derivative with respect to $\mathbf{w}$ to the $p_0$-dim zero vector and solving gives the ordinary least squares (OLS) solution
 
-or more compactly using convenience functions:
+$$
+\mathbf{b} = (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top \mathbf{y}.
+$$
 
-```{r}
-solve(crossprod(X), crossprod(X, y)) 
-# crossprod(A, B) := t(A) %*% B 
-# solve(A, b)     := A^-1 b
-```
 
-And `lm` agrees:
+which exists as long as $\mathbf{X}^\top \mathbf{X}$ is invertible (no column of $\mathbf{X}$ is a linear combination of the others). This also implies that you need at least as many observations as columns, $n \ge p_0$.
 
-```{r}
-coef(lm(y ~ x1 + x2 + x3))
-```
+# The runtime of OLS as a function of n and p
 
-# What is the runtime of OLS as a function of n and p?
+Count the multiplications in each step. An entry of $\mathbf{X}^\top \mathbf{X}$ is the dot product of two columns of $\mathbf{X}$, which is $n$ multiplications, and $\mathbf{X}^\top \mathbf{X}$ has $p_0 \times p_0$ entries. Inverting (or solving with) a $p_0 \times p_0$ matrix takes on the order of $p_0^3$ operations (Gaussian elimination). Since $p_0 = p + 1$, $O(n p_0^2) = O(n p^2)$ and $O(p_0^3) = O(p^3)$, so in big-O statements we simply write $p$.
 
-Count the multiplications in each step. An entry of $X^\top X$ is the dot product of two columns of $X$, which is $n$ multiplications, and $X^\top X$ has $p \times p$ entries. Inverting (or solving with) a $p \times p$ matrix takes on the order of $p^3$ operations (Gaussian elimination).
-
-+------------------------------+----------------------+-----------------+
-| Step                         | Result               | Work            |
-+:=============================+:=====================+:================+
-| Multiply $X^\top$ by $X$     | $X^\top X$,          | $O(np^2)$       |
-|                              | dim: $p \times p$    |                 |
-+------------------------------+----------------------+-----------------+
-| Multiply $X^\top$ by $y$     | $X^\top y$,          | $O(np)$         |
-|                              | dim: $p \times 1$    |                 |
-+------------------------------+----------------------+-----------------+
-| Invert $X^\top X$            | $(X^\top X)^{-1}$,   | $O(p^3)$        |
-|                              | dim: $p \times p$    |                 |
-+------------------------------+----------------------+-----------------+
-| Multiply $(X^\top X)^{-1}$   | $b$,                 | $O(p^2)$        |
-| by $X^\top y$ (both already  | dim: $p \times 1$    |                 |
-| computed)                    |                      |                 |
-+------------------------------+----------------------+-----------------+
-| **Total**                    |                      | $O(np^2 + p^3)$ |
-+------------------------------+----------------------+-----------------+
++-----------------------------------------------+--------------------------------------+-----------------+
+| Step                                          | Result                               | Work            |
++:==============================================+:=====================================+:================+
+| Multiply $\mathbf{X}^\top$ by $\mathbf{X}$    | $\mathbf{X}^\top \mathbf{X}$,        | $O(np^2)$       |
+|                                               | dim: $p_0 \times p_0$                |                 |
++-----------------------------------------------+--------------------------------------+-----------------+
+| Multiply $\mathbf{X}^\top$ by $\mathbf{y}$    | $\mathbf{X}^\top \mathbf{y}$,        | $O(np)$         |
+|                                               | dim: $p_0 \times 1$                  |                 |
++-----------------------------------------------+--------------------------------------+-----------------+
+| Invert $\mathbf{X}^\top \mathbf{X}$           | $(\mathbf{X}^\top \mathbf{X})^{-1}$, | $O(p^3)$        |
+|                                               | dim: $p_0 \times p_0$                |                 |
++-----------------------------------------------+--------------------------------------+-----------------+
+| Multiply $(\mathbf{X}^\top \mathbf{X})^{-1}$  | $\mathbf{b}$,                        | $O(p^2)$        |
+| by $\mathbf{X}^\top \mathbf{y}$ (both already | dim: $p_0 \times 1$                  |                 |
+| computed)                                     |                                      |                 |
++-----------------------------------------------+--------------------------------------+-----------------+
+| **Total**                                     |                                      | $O(np^2 + p^3)$ |
++-----------------------------------------------+--------------------------------------+-----------------+
 
 Which of the two terms matters depends on how $n$ compares with $p$.
 
-* **When $n \gg p$**, the usual case in big data (millions of rows, tens or hundreds of columns), $p/n$ is tiny, so the $p^3$ of the inverse is negligible next to the $np^2$ of building $X^\top X$, and the time is $O(np^2)$. **linear in $n$** and **quadratic in $p$**: twice the rows take twice as long, twice the columns four times as long.
+* **When $n \gg p$**, the usual case in big data (millions of rows, tens or hundreds of columns), $p/n$ is tiny, so the $p^3$ of the inverse is negligible next to the $np^2$ of building $\mathbf{X}^\top \mathbf{X}$, and the time is $O(np^2)$. **linear in $n$** and **quadratic in $p$**: twice the rows take twice as long, twice the columns four times as long.
 * **When $n \approx p$**, the two terms are the same size, both about $p^3$, so the inverse is a big part of the work and the time is about $c_1 np^2 + c_2 p^3$, not a single power of $n$ times a single power of $p$. The total is still $O(np^2)$ as an upper bound.
 
-So conclusion: runtie is **linear in $n$** and **quadratic in $p$** From here on we assume $n \gg p$: the rows are what make the data big. This makes sense given our postgres unit: as you accumulate more datae you `INSERT` rows to the table, you don't `ALTER ... COLUMN` in the table.
+So conclusion: runtime is **linear in $n$** and **quadratic in $p$** From here on we assume $n \gg p$: the rows are what make the data big. This makes sense given our postgres unit: as you accumulate more datae you `INSERT` rows to the table, you don't `ALTER ... COLUMN` in the table.
 
-The memory is the bigger problem. The usual way needs all of $X$ in memory at once: $np$ numbers of 8 bytes each. A billion rows with 100 features is $10^9 \times 100 \times 8$ bytes $= 800$ GB, far more than any laptop (and most single servers) have.
+The memory is the bigger problem. The usual way needs all of $\mathbf{X}$ in memory at once: $np$ numbers of 8 bytes each. A billion rows with 100 features is $10^9 \times 100 \times 8$ bytes $= 800$ GB, far more than any laptop (and most single servers) have.
 
 The second problem is convenience. Suppose $n$ is large, the model is already fit, and a few new rows arrive: today's sales, the latest day of COVID counts. Do we have to fit the whole thing again, another $O(np^2)$ on all $n + 3$ rows, just because 3 rows were added? Or can we take the previous estimate and only *update* it with the new data? Recomputing from scratch also needs all the old rows again, so it runs into the memory problem every time new data comes in. Keep both questions in mind for the next section.
 
@@ -127,7 +157,7 @@ $$
 
 and the theory predicts $a = 1$ and $b = 2$. We can check this by timing OLS on a grid of $n$ and $p$ and running a regression of $\log t$ on $\log n$ and $\log p$ (a regression to check the runtime of regression). We include the interaction $\log n \times \log p$ too: if the time really is a product of a power of $n$ and a power of $p$, the interaction should be about 0. A nonzero interaction would mean the effect of doubling $n$ depends on $p$, which is not what our analysis showed.
 
-The grid goes up to $n = 80{,}000$ rows and $p = 1{,}600$ columns, always with $n \ge 6p$ so that we are in the $n \gg p$ case (if we let $n \approx p$, the $p^3$ term would bend the line and show up as an interaction). Larger $p$ gives a better estimate of the slope of $\log p$ (see below). To keep the demo short, we generate one big random matrix once and time the OLS on its top-left $n \times p$ corner; the values in $X$ don't matter for the timing. It takes about 20 seconds on my laptop:
+The grid goes up to $n = 80{,}000$ rows and $p = 1{,}600$ columns, always with $n \ge 6p$ so that we are in the $n \gg p$ case (if we let $n \approx p$, the $p^3$ term would bend the line and show up as an interaction). Larger $p$ gives a better estimate of the slope of $\log p$ (see below). To keep the demo short, we generate one big random matrix once and time the OLS on its top-left $n \times p$ corner; the values in $\mathbf{X}$ don't matter for the timing. It takes about 20 seconds on my laptop:
 
 ```{r}
 set.seed(52002)
@@ -177,7 +207,7 @@ log_n:log_p   -0.050      0.085
 * Timings are noisy. Running it again on the same laptop gave slopes of $\log n$ between 0.88 and 0.99, slopes of $\log p$ between 1.60 and 1.89, and interactions between -0.09 and 0.19 (at most about 2 standard errors from 0). The fastest cells of the grid take only a few hundredths of a second, and other programs on the computer get in the way too.
 * The slope of $\log p$ is 1.66, *less* than the predicted 2. Your number will be different, and so may your time.
 
-Why less than 2? Big-O counts **operations**, but we measured **seconds**, and the seconds per operation are not constant. R hands matrix products to a library called **BLAS** (Basic Linear Algebra Subprograms), and an optimized BLAS (Intel MKL on my laptop; OpenBLAS or Apple's Accelerate on others) does more operations per second on larger matrices: it reuses numbers while they are in the CPU's fast cache, uses the CPU's vector instructions, and spreads the work over several cores, all of which pays off better as $p$ grows. On top of that, the $O(np)$ parts (generating and reading $X$, computing $X^\top y$) are not negligible at small $p$. As $p$ grows, the slope creeps up towards 2: between $p = 200$ and $p = 400$ the time only about doubles, but between $p = 800$ and $p = 1{,}600$ it about quadruples. This is why the grid goes up to $p = 1{,}600$: with $p$ only up to 800, the slope came out at about 1.4. With R's plain built-in BLAS, which does one operation at a time, the slope is close to 2, but the whole grid then takes minutes instead of seconds (drop $n = 80{,}000$ to speed it up). You can see which BLAS your R uses with:
+Why less than 2? Big-O counts **operations**, but we measured **seconds**, and the seconds per operation are not constant. R hands matrix products to a library called **BLAS** (Basic Linear Algebra Subprograms), and an optimized BLAS (Intel MKL on my laptop; OpenBLAS or Apple's Accelerate on others) does more operations per second on larger matrices: it reuses numbers while they are in the CPU's fast cache, uses the CPU's vector instructions, and spreads the work over several cores, all of which pays off better as $p$ grows. On top of that, the $O(np)$ parts (generating and reading $\mathbf{X}$, computing $\mathbf{X}^\top \mathbf{y}$) are not negligible at small $p$. As $p$ grows, the slope creeps up towards 2: between $p = 200$ and $p = 400$ the time only about doubles, but between $p = 800$ and $p = 1{,}600$ it about quadruples. This is why the grid goes up to $p = 1{,}600$: with $p$ only up to 800, the slope came out at about 1.4. With R's plain built-in BLAS, which does one operation at a time, the slope is close to 2, but the whole grid then takes minutes instead of seconds (drop $n = 80{,}000$ to speed it up). You can see which BLAS your R uses with:
 
 ```{r}
 sessionInfo()$BLAS
@@ -187,25 +217,25 @@ The lesson: big-O tells you how the time *grows*, and the simulation confirms th
 
 # Adding a row: OLS as a streaming algorithm
 
-Suppose a new observation $(x_{n+1}, y_{n+1})$ arrives. Do we have to recompute everything, $O(np^2)$ work, again? No, because of what $X^\top X$ and $X^\top y$ actually are. Multiply out the matrix product row by row:
+Suppose a new observation $(\mathbf{x}_{n+1}, y_{n+1})$ arrives. Do we have to recompute everything, $O(np^2)$ work, again? No, because of what $\mathbf{X}^\top \mathbf{X}$ and $\mathbf{X}^\top \mathbf{y}$ actually are. Multiply out the matrix product row by row:
 
 $$
-X^\top X = \begin{bmatrix} x_1 & x_2 & \cdots & x_n \end{bmatrix}
-\begin{bmatrix} x_1^\top \\ x_2^\top \\ \vdots \\ x_n^\top \end{bmatrix}
-= \sum_{i=1}^{n} x_i x_i^\top,
+\mathbf{X}^\top \mathbf{X} = \begin{bmatrix} \mathbf{x}_1 & \mathbf{x}_2 & \cdots & \mathbf{x}_n \end{bmatrix}
+\begin{bmatrix} \mathbf{x}_1^\top \\ \mathbf{x}_2^\top \\ \vdots \\ \mathbf{x}_n^\top \end{bmatrix}
+= \sum_{i=1}^{n} \mathbf{x}_i \mathbf{x}_i^\top,
 \qquad
-X^\top y = \sum_{i=1}^{n} x_i \, y_i.
+\mathbf{X}^\top \mathbf{y} = \sum_{i=1}^{n} \mathbf{x}_i \, y_i.
 $$
 
-Each $x_i x_i^\top$ is a $p \times p$ matrix (an "outer product") built from row $i$ alone. So $X^\top X$ is just a **sum over the rows**, the same way `sum(cases)` is a sum over the rows in SQL, and so is $X^\top y$. Adding a row adds one term to each sum:
+Each $\mathbf{x}_i \mathbf{x}_i^\top$ is a $p_0 \times p_0$ matrix (an "outer product") built from row $i$ alone. So $\mathbf{X}^\top \mathbf{X}$ is just a **sum over the rows**, the same way `sum(cases)` is a sum over the rows in SQL, and so is $\mathbf{X}^\top \mathbf{y}$. Adding a row adds one term to each sum:
 
 $$
-X_{\text{new}}^\top X_{\text{new}} = X^\top X + x_{n+1} x_{n+1}^\top,
+\mathbf{X}_{\text{new}}^\top \mathbf{X}_{\text{new}} = \mathbf{X}^\top \mathbf{X} + \mathbf{x}_{n+1} \mathbf{x}_{n+1}^\top,
 \qquad
-X_{\text{new}}^\top y_{\text{new}} = X^\top y + x_{n+1} \, y_{n+1}.
+\mathbf{X}_{\text{new}}^\top \mathbf{y}_{\text{new}} = \mathbf{X}^\top \mathbf{y} + \mathbf{x}_{n+1} \, y_{n+1}.
 $$
 
-That is $O(p^2)$ work for the new row, no matter how big $n$ already is, and we never need the old rows again. To get the coefficients we solve with the $p \times p$ matrix, $O(p^3)$, but only when we actually want $b$, not after every row.
+That is $O(p^2)$ work for the new row, no matter how big $n$ already is, and we never need the old rows again. To get the coefficients we solve with the $p_0 \times p_0$ matrix, $O(p^3)$, but only when we actually want $\mathbf{b}$, not after every row.
 
 Let's check it on our small data: start from zeros, add the rows one at a time, and compare with the batch answer:
 
@@ -222,53 +252,53 @@ all.equal(XtX_stream, crossprod(X), check.attributes = FALSE)    # TRUE
 solve(XtX_stream, Xty_stream)       # the same b as before
 ```
 
-This is what makes OLS a **streaming algorithm**: it reads each row once, in any order, and it keeps only a summary whose size does not depend on $n$ (here the $p \times p$ matrix and the $p \times 1$ vector, the **sufficient statistics** of OLS).
+This is what makes OLS a **streaming algorithm**: it reads each row once, in any order, and it keeps only a summary whose size does not depend on $n$ (here the $p_0 \times p_0$ matrix and the $p_0 \times 1$ vector, the **sufficient statistics** of OLS).
 
-+------------------+----------------------+------------------------+
-|                  | Batch OLS            | Streaming OLS          |
-+:=================+:=====================+:=======================+
-| Memory           | $O(np)$: all of $X$  | $O(p^2)$: $X^\top X$   |
-|                  |                      | and $X^\top y$         |
-+------------------+----------------------+------------------------+
-| Total time       | $O(np^2 + p^3)$      | $O(np^2 + p^3)$, the   |
-|                  |                      | same                   |
-+------------------+----------------------+------------------------+
-| A new row costs  | $O(np^2 + p^3)$:     | $O(p^2)$, plus         |
-|                  | start over           | $O(p^3)$ when you want |
-|                  |                      | $b$                    |
-+------------------+----------------------+------------------------+
-| Passes over data | 1, but all of it in  | 1, one row (or chunk)  |
-|                  | memory               | at a time              |
-+------------------+----------------------+------------------------+
++------------------+------------------------------+----------------------------------------+
+|                  | Batch OLS                    | Streaming OLS                          |
++:=================+:=============================+:=======================================+
+| Memory           | $O(np)$: all of $\mathbf{X}$ | $O(p^2)$: $\mathbf{X}^\top \mathbf{X}$ |
+|                  |                              | and $\mathbf{X}^\top \mathbf{y}$       |
++------------------+------------------------------+----------------------------------------+
+| Total time       | $O(np^2 + p^3)$              | $O(np^2 + p^3)$, the                   |
+|                  |                              | same                                   |
++------------------+------------------------------+----------------------------------------+
+| A new row costs  | $O(np^2 + p^3)$:             | $O(p^2)$, plus                         |
+|                  | start over                   | $O(p^3)$ when you want                 |
+|                  |                              | $\mathbf{b}$                           |
++------------------+------------------------------+----------------------------------------+
+| Passes over data | 1, but all of it in          | 1, one row (or chunk)                  |
+|                  | memory                       | at a time                              |
++------------------+------------------------------+----------------------------------------+
 
 : Batch vs streaming OLS
 
-Streaming does not save time; it saves **memory**. A billion rows with $p = 100$ need 800 GB for $X$, but only $100 \times 100 \times 8$ bytes $= 80$ KB for $X^\top X$.
+Streaming does not save time; it saves **memory**. A billion rows with $p = 100$ need 800 GB for $\mathbf{X}$, but only $100 \times 100 \times 8$ bytes $= 80$ KB for $\mathbf{X}^\top \mathbf{X}$.
 
 ## Rows in chunks, and chunks in parallel
 
-One row at a time is slow in R (the `for` loop above), but nothing forces us to add single rows. Cut $X$ into chunks of rows $X_1, X_2, \ldots, X_K$ (with the matching pieces $y_1, \ldots, y_K$ of $y$). The sums split the same way:
+One row at a time is slow in R (the `for` loop above), but nothing forces us to add single rows. Cut $\mathbf{X}$ into chunks of rows $\mathbf{X}_1, \mathbf{X}_2, \ldots, \mathbf{X}_K$ (with the matching pieces $\mathbf{y}_1, \ldots, \mathbf{y}_K$ of $\mathbf{y}$). The sums split the same way:
 
 $$
-X^\top X = \sum_{k=1}^{K} X_k^\top X_k,
+\mathbf{X}^\top \mathbf{X} = \sum_{k=1}^{K} \mathbf{X}_k^\top \mathbf{X}_k,
 \qquad
-X^\top y = \sum_{k=1}^{K} X_k^\top y_k,
+\mathbf{X}^\top \mathbf{y} = \sum_{k=1}^{K} \mathbf{X}_k^\top \mathbf{y}_k,
 $$
 
 and each chunk's `crossprod` is fast BLAS work. Two consequences:
 
 * A chunk needs only as much memory as its own rows, so we can choose the chunk size to fit in memory.
-* The order of the chunks does not matter, and they don't need each other. Different machines can each compute $X_k^\top X_k$ and $X_k^\top y_k$ for their own chunks at the same time, and at the end we add up $K$ small $p \times p$ matrices. This is "embarrassingly parallel" work, exactly what Slurm job arrays (Lecture 9) and MapReduce are for.
+* The order of the chunks does not matter, and they don't need each other. Different machines can each compute $\mathbf{X}_k^\top \mathbf{X}_k$ and $\mathbf{X}_k^\top \mathbf{y}_k$ for their own chunks at the same time, and at the end we add up $K$ small $p_0 \times p_0$ matrices. This is "embarrassingly parallel" work, exactly what Slurm job arrays (Lecture 9) and MapReduce are for.
 
 ## Updating the inverse: the Sherman-Morrison formula
 
-If you need the coefficients after *every* new row (say, a model that updates live as data arrives), even the $O(p^3)$ solve per row is too much. There is a shortcut for updating the inverse directly. For an invertible matrix $A$ and a vector $x$,
+If you need the coefficients after *every* new row (say, a model that updates live as data arrives), even the $O(p^3)$ solve per row is too much. There is a shortcut for updating the inverse directly. For an invertible matrix $A$ and a vector $\mathbf{x}$,
 
 $$
-(A + x x^\top)^{-1} = A^{-1} - \frac{A^{-1} x \, x^\top A^{-1}}{1 + x^\top A^{-1} x}.
+(A + \mathbf{x} \mathbf{x}^\top)^{-1} = A^{-1} - \frac{A^{-1} \mathbf{x} \, \mathbf{x}^\top A^{-1}}{1 + \mathbf{x}^\top A^{-1} \mathbf{x}}.
 $$
 
-With $A = X^\top X$, the right side needs only matrix-vector products with the old inverse, $O(p^2)$ work, so the coefficients can be kept up to date at $O(p^2)$ per row. This is the idea behind **recursive least squares**, used in signal processing and online forecasting. Let's check that it matches inverting from scratch:
+With $A = \mathbf{X}^\top \mathbf{X}$, the right side needs only matrix-vector products with the old inverse, $O(p^2)$ work, so the coefficients can be kept up to date at $O(p^2)$ per row. This is the idea behind **recursive least squares**, used in signal processing and online forecasting. Let's check that it matches inverting from scratch:
 
 ```{r}
 x_new <- c(1, 0.3, -1.2, 0.8)      # a new row (with the 1 for the intercept)
@@ -282,7 +312,7 @@ max(abs(A_inv_new - solve(XtX + x_new %*% t(x_new))))   # about 1e-18: the same 
 
 # Streaming OLS out of Postgres
 
-Now we put the pieces together. The data lives in Postgres, and R streams it out in chunks through the `DBI` adapter, keeping only $X^\top X$ and $X^\top y$.
+Now we put the pieces together. The data lives in Postgres, and R streams it out in chunks through the `DBI` adapter, keeping only $\mathbf{X}^\top \mathbf{X}$ and $\mathbf{X}^\top \mathbf{y}$.
 
 First we need a big table. We simulate a million rows with the same true coefficients as before and write them into Postgres with `dbWriteTable`. `temporary = TRUE` makes it a **temporary table**: it exists only for this connection and is deleted automatically when we disconnect, so we don't clutter the `lec04` database.
 
@@ -325,12 +355,12 @@ The two columns agree to every printed digit (3.0004, 2.0013, -1.0015, 0.5003), 
 
 ## Let the database do the work
 
-Last lecture's rule was to let the database do the work and bring back only the answer. Every entry of $X^\top X$ and $X^\top y$ is a sum over the rows, and summing over rows is what SQL aggregates do. So Postgres can compute the sufficient statistics itself and send back just $p^2 + p$ numbers instead of a million rows. For simple regression ($y$ on an intercept and $x_1$), $X^\top X$ and $X^\top y$ are
+Last lecture's rule was to let the database do the work and bring back only the answer. Every entry of $\mathbf{X}^\top \mathbf{X}$ and $\mathbf{X}^\top \mathbf{y}$ is a sum over the rows, and summing over rows is what SQL aggregates do. So Postgres can compute the sufficient statistics itself and send back just $p_0^2 + p_0$ numbers instead of a million rows. For simple regression ($y$ on an intercept and $x_1$), $\mathbf{X}^\top \mathbf{X}$ and $\mathbf{X}^\top \mathbf{y}$ are
 
 $$
-X^\top X = \begin{bmatrix} n & \sum x_{i1} \\ \sum x_{i1} & \sum x_{i1}^2 \end{bmatrix},
+\mathbf{X}^\top \mathbf{X} = \begin{bmatrix} n & \sum x_{i1} \\ \sum x_{i1} & \sum x_{i1}^2 \end{bmatrix},
 \qquad
-X^\top y = \begin{bmatrix} \sum y_i \\ \sum x_{i1} y_i \end{bmatrix},
+\mathbf{X}^\top \mathbf{y} = \begin{bmatrix} \sum y_i \\ \sum x_{i1} y_i \end{bmatrix},
 $$
 
 and one query gets all five numbers:
@@ -352,39 +382,39 @@ dbGetQuery(con, "SELECT regr_intercept(y, x1), regr_slope(y, x1) FROM sim")
 dbDisconnect(con)                  # the temporary table sim is deleted now
 ```
 
-For $p$ features the same query just needs all the $p(p+1)/2$ distinct sums $\sum x_{ij} x_{ik}$ (the matrix is symmetric), which a short loop in R can write as SQL text.
+For $p$ features the same query just needs the $p_0(p_0+1)/2$ distinct entries of $\mathbf{X}^\top \mathbf{X}$ (the matrix is symmetric: $n$, the sums $\sum x_{ij}$ and the sums $\sum x_{ij} x_{ik}$) plus the $p_0$ entries of $\mathbf{X}^\top \mathbf{y}$, which a short loop in R can write as SQL text.
 
 # Caveats
 
-* **Rounding.** Forming $X^\top X$ squares the **condition number** of the problem (roughly, how much rounding errors get magnified), so the normal equations lose about twice as many digits as `lm`'s QR method. For well-behaved features like ours it doesn't matter. When features are on very different scales or nearly collinear, center and scale them first; there are also streaming versions of QR.
+* **Rounding.** Forming $\mathbf{X}^\top \mathbf{X}$ squares the **condition number** of the problem (roughly, how much rounding errors get magnified), so the normal equations lose about twice as many digits as `lm`'s QR method. For well-behaved features like ours it doesn't matter. When features are on very different scales or nearly collinear, center and scale them first; there are also streaming versions of QR.
 * **Not everything streams this nicely.** OLS streams because its sufficient statistics are sums. The mean ($\sum y_i$ and $n$) and the variance ($\sum y_i$, $\sum y_i^2$ and $n$) stream the same way. The median does not: no fixed-size summary gives the exact median of a stream, and one needs approximate algorithms instead. Methods without a closed form, like logistic regression, take several passes (one per iteration of the fitting algorithm), each of which streams. That is the next section.
 
 # Streaming logistic regression
 
-Logistic regression models a 0/1 response: $P(y_i = 1) = p_i = 1 / (1 + e^{-x_i^\top b})$. It has no formula like $b = (X^\top X)^{-1} X^\top y$. The coefficients maximize the log-likelihood
+Logistic regression models a 0/1 response: $P(y_i = 1) = p_i = 1 / (1 + e^{-\mathbf{x}_i^\top \mathbf{b}})$. It has no formula like $\mathbf{b} = (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top \mathbf{y}$. The coefficients maximize the log-likelihood
 
 $$
-\ell(b) = \sum_{i=1}^{n} \left[ y_i \, x_i^\top b - \log\left(1 + e^{x_i^\top b}\right) \right],
+\ell(\mathbf{b}) = \sum_{i=1}^{n} \left[ y_i \, \mathbf{x}_i^\top \mathbf{b} - \log\left(1 + e^{\mathbf{x}_i^\top \mathbf{b}}\right) \right],
 $$
 
-and setting its derivative to zero gives equations with no closed-form solution. So `glm` solves them by **Newton's method**: start from a guess (say $b = 0$) and repeat
+and setting its derivative to zero gives equations with no closed-form solution. So `glm` solves them by **Newton's method**: start from a guess (say $\mathbf{b} = \mathbf{0}$) and repeat
 
 $$
-b \leftarrow b + (X^\top W X)^{-1} X^\top (y - p),
+\mathbf{b} \leftarrow \mathbf{b} + (\mathbf{X}^\top W \mathbf{X})^{-1} \mathbf{X}^\top (\mathbf{y} - \mathbf{p}),
 \qquad W = \text{diag}\big(p_i (1 - p_i)\big),
 $$
 
-where $p$ and $W$ are computed from the current $b$. $X^\top (y - p)$ is the gradient of $\ell$ and $X^\top W X$ is minus its second derivative. Each step solves a weighted least squares problem, which is why the method is also called **iteratively reweighted least squares (IRLS)**, and why `glm` prints "Number of Fisher Scoring iterations".
+where $\mathbf{p}$ and $W$ are computed from the current $\mathbf{b}$. $\mathbf{X}^\top (\mathbf{y} - \mathbf{p})$ is the gradient of $\ell$ and $\mathbf{X}^\top W \mathbf{X}$ is minus its second derivative. Each step solves a weighted least squares problem, which is why the method is also called **iteratively reweighted least squares (IRLS)**, and why `glm` prints "Number of Fisher Scoring iterations".
 
 The key observation is the same as for OLS. Multiply out the products row by row:
 
 $$
-X^\top W X = \sum_{i=1}^{n} p_i (1 - p_i) \, x_i x_i^\top,
+\mathbf{X}^\top W \mathbf{X} = \sum_{i=1}^{n} p_i (1 - p_i) \, \mathbf{x}_i \mathbf{x}_i^\top,
 \qquad
-X^\top (y - p) = \sum_{i=1}^{n} x_i (y_i - p_i).
+\mathbf{X}^\top (\mathbf{y} - \mathbf{p}) = \sum_{i=1}^{n} \mathbf{x}_i (y_i - p_i).
 $$
 
-For a fixed current $b$, both are **sums over the rows**, and each term needs only row $i$. So one Newton step is one streaming pass: read the chunks, add up a $p \times p$ matrix and a $p \times 1$ vector, then solve. The difference from OLS is that the sums depend on $b$, so they must be recomputed for every new $b$. Logistic regression streams with **one pass per iteration**, and Newton's method usually needs fewer than ten.
+For a fixed current $\mathbf{b}$, both are **sums over the rows**, and each term needs only row $i$. So one Newton step is one streaming pass: read the chunks, add up a $p_0 \times p_0$ matrix and a $p_0 \times 1$ vector, then solve. The difference from OLS is that the sums depend on $\mathbf{b}$, so they must be recomputed for every new $\mathbf{b}$. Logistic regression streams with **one pass per iteration**, and Newton's method usually needs fewer than ten.
 
 Let's simulate a million rows with true coefficients $(-1, 2, -1, 0.5)$ and put them in Postgres:
 
@@ -400,7 +430,7 @@ sim$y <- rbinom(n, 1, 1 / (1 + exp(-eta)))               # 0/1 responses, about 
 dbWriteTable(con, "sim_logit", sim, temporary = TRUE)
 ```
 
-One pass over the table computes both sums for a given $b$. It is the streaming loop from before, with the weights $p_i(1 - p_i)$ added:
+One pass over the table computes both sums for a given $\mathbf{b}$. It is the streaming loop from before, with the weights $p_i(1 - p_i)$ added:
 
 ```{r}
 p <- 4
@@ -439,7 +469,7 @@ cbind(stream = b[, 1], glm = coef(fit))                   # both -0.9973, 1.9995
 
 The two agree to every printed digit, and R again never held more than 100,000 rows at a time. The changes shrink very fast toward the end (0.04, then 0.0009, then 4e-7), because near the answer Newton's method roughly doubles the number of correct digits at each iteration.
 
-The standard errors come almost for free. $(X^\top W X)^{-1}$ at the final $b$ is the estimated covariance matrix of $\hat b$ (the inverse of the Fisher information), so one more pass gives them:
+The standard errors come almost for free. $(\mathbf{X}^\top W \mathbf{X})^{-1}$ at the final $\mathbf{b}$ is the estimated covariance matrix of $\hat{\mathbf{b}}$ (the inverse of the Fisher information), so one more pass gives them:
 
 ```{r}
 se_stream <- sqrt(diag(solve(one_pass(b)$H)))
@@ -447,20 +477,21 @@ cbind(stream = se_stream, glm = sqrt(diag(vcov(fit))))   # agree to about 4 digi
 dbDisconnect(con)
 ```
 
-The same idea works for OLS, whose standard errors come from $\hat\sigma^2 (X^\top X)^{-1}$, and for every other generalized linear model (Poisson, gamma, ...): only the formulas for $p_i$ and the weights change.
+The same idea works for OLS, whose standard errors come from $\hat\sigma^2 (\mathbf{X}^\top \mathbf{X})^{-1}$, and for every other generalized linear model (Poisson, gamma, ...): only the formulas for $p_i$ and the weights change.
 
-+------------------+--------------------------+----------------------------+
-|                  | Streaming OLS            | Streaming logistic         |
-+:=================+:=========================+:===========================+
-| Summary kept     | $X^\top X$, $X^\top y$   | $X^\top W X$, $X^\top(y-p)$|
-+------------------+--------------------------+----------------------------+
-| Depends on $b$?  | no                       | yes                        |
-+------------------+--------------------------+----------------------------+
-| Passes over data | 1                        | one per Newton iteration,  |
-|                  |                          | here 7                     |
-+------------------+--------------------------+----------------------------+
-| Memory           | $O(p^2)$                 | $O(p^2)$                   |
-+------------------+--------------------------+----------------------------+
++--------------------------+-------------------------------+------------------------------------------+
+|                          | Streaming OLS                 | Streaming logistic                       |
++:=========================+:==============================+:=========================================+
+| Summary kept             | $\mathbf{X}^\top \mathbf{X}$, | $\mathbf{X}^\top W \mathbf{X}$,          |
+|                          | $\mathbf{X}^\top \mathbf{y}$  | $\mathbf{X}^\top(\mathbf{y}-\mathbf{p})$ |
++--------------------------+-------------------------------+------------------------------------------+
+| Depends on $\mathbf{b}$? | no                            | yes                                      |
++--------------------------+-------------------------------+------------------------------------------+
+| Passes over data         | 1                             | one per Newton iteration,                |
+|                          |                               | here 7                                   |
++--------------------------+-------------------------------+------------------------------------------+
+| Memory                   | $O(p^2)$                      | $O(p^2)$                                 |
++--------------------------+-------------------------------+------------------------------------------+
 
 : Streaming OLS vs streaming logistic regression
 

@@ -100,6 +100,8 @@ A commit ID is the SHA-1 hash of the commit's contents, which include the hash o
 
 ## Rows: duplicates and changes
 
+Step back for a moment and name what you built across Lectures 4 to 8: an **ELT pipeline** (Extract, Load, Transform). You **extracted** the data from its source, downloading it with `curl` (Lecture 1) and moving it between machines with `rsync` (Lecture 4). You **loaded** it raw, untouched, into a Postgres table with `\copy` (`covid_raw` in Lecture 7). You **transformed** it inside the database, with the cleaning views of Lecture 7 that drop duplicates, flag decreasing counts and turn sentinels into `NULL`s. And you **served** the clean result to R and Python through the database drivers of Lecture 8. The older order, ETL, transforms the data *before* loading it, in a separate program; ELT loads first and transforms in the database, so the raw data is always kept and the cleaning rules are SQL that anyone can read and rerun. ELT is how most modern data teams work, so you can honestly write "built ELT pipelines in PostgreSQL" on your CV. Hashing is what makes such a pipeline cheap to rerun as new data keeps arriving:
+
 Hash a whole row to compare rows cheaply. This finishes Lecture 7's deduplication unit: with a hash per row, "which rows are exact duplicates" and "which rows changed since the last load" are a `GROUP BY` and a join on one short column.
 
 ```sql

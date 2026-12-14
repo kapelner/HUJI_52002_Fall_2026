@@ -1,0 +1,99 @@
+---
+title: "Lab 8"
+subtitle: "Big Data Algorithms"
+author: "YOUR NAME HERE"
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    number-sections: false
+    code-copy: true
+    embed-resources: true
+execute:
+  eval: false
+---
+
+::: {.callout-warning}
+## Ground rules
+* Leave the "#TODO text [question text] text" line and start a new line underneath and write your answers on that new line
+* Write each SQL statement underneath its `#TODO` line, and below it paste the answer Postgres gave you (or, if it is long, the first few rows).
+* Use only what we covered in Lectures 4 through 8.
+:::
+
+This lab continues Lab 7 on the same `retail` database. In Lab 7 you cleaned the online shop's transaction log in a pipeline of views and split it into four normalized tables: `customers`, `products`, `invoices` and `invoice_lines`. Splitting a table is only half of the job: every question about the data now needs the pieces put back together, and that is what **joins** do (Lectures 7 and 8).
+
+# Part 0: Setup
+
+I'm assuming your private github repository for this class is in the following location. If not, please edit the location below:
+
+```bash
+export my_52002_repo="$HOME/workspace/HUJI_52002_Fall_2026"
+```
+
+This lab uses the data and the database of Lab 7, so work from the Lab 7 folder (where `retail.csv` is) and open the `retail` database:
+
+```bash
+cd $my_52002_repo/labs/07
+psql retail
+```
+
+```sql
+\timing on
+\pset pager off
+```
+
+Start by rebuilding Lab 7's pipeline from scratch, to check that your Lab 7 answers really produce it. First drop what Lab 7 left behind:
+
+```sql
+DROP TABLE retail_raw, customers, products, invoices, invoice_lines CASCADE;   -- CASCADE also drops the views built on them
+```
+
+Then go back to your `lab07.qmd` and re-run your SQL answers of Lab 7 Parts 0 to 5, in order (skip creating the database: `retail` itself is kept): the table `retail_raw` and its `\copy`, the views `retail_uniq`, `retail_uniq_key`, `retail_uniq_key_clean` and `product_description`, and then the four tables `customers`, `products`, `invoices` and `invoice_lines` with their inserts. This is the advantage of a pipeline written as code: the whole thing comes back by running it again.
+
+```sql
+#TODO [after re-running Lab 7, run \dt and \dv and paste what they list (5 tables and 4 views), and count the rows of retail_raw, of retail_uniq_key_clean and of the four tables (you should get 541909, 531801, 4372, 3958, 25900 and 531801) <2pts>]
+```
+
+# Part 1: Is it still the same data?
+
+Splitting must lose nothing. In this part you put the four tables back together and compare the result with the key-deduplicated, cleaned view `retail_uniq_key_clean` that they were built from.
+
+```sql
+#TODO [create the view invoice_detail with the columns invoice_no, invoice_date, customer_id, country, stock_code, description, quantity, unit_price and line_total (quantity * unit_price), from invoice_lines joined to invoices and to products <4pts>]
+#TODO [in one query for each: count(*) and sum(quantity * unit_price) of invoice_detail, and the same of retail_uniq_key_clean (you should get 531801 and 9726006.954 twice) <2pts>]
+```
+
+# Part 2: Joins
+
+In this part "net revenue" means the sum of `quantity * unit_price` of the rows whose stock code starts with a digit (`stock_code ~ '^[0-9]'`: `~` means "matches this pattern", and the pattern says "starts with a digit"). This keeps out POST, DOT, M and the other non-products, and cancellations count with a negative quantity, so they net out.
+
+```sql
+#TODO [all the lines of invoice '536365': stock_code, description, quantity and unit_price, using joins (you should get 7 rows, from 21730 GLASS STAR FROSTED T-LIGHT HOLDER 6 4.25 to 85123A WHITE HANGING HEART T-LIGHT HOLDER 6 2.55) <3pts>]
+#TODO [the 3 customers (with a customer_id) with the largest net revenue (you should get 14646 278778.02, 18102 259657.30, 17450 189575.53) <3pts>]
+#TODO [the 3 products (by description) with the most units sold (you should get POPCORN HOLDER 56427, WORLD WAR 2 GLIDERS ASSTD DESIGNS 53751, JUMBO BAG RED RETROSPOT 47260) <3pts>]
+#TODO [the 2 months with the largest net revenue, using date_trunc('month', invoice_date) (you should get 2011-11 1427121.25 and 2011-10 1061697.93) <3pts>]
+```
+
+#TODO [Both `customers` and `products` have a column `id`. Run `SELECT id FROM invoice_lines JOIN invoices ON invoices.invoice_no = invoice_lines.invoice_no JOIN customers ON customers.id = invoices.customer_id JOIN products ON products.id = invoice_lines.product_id LIMIT 1;`. What does Postgres say, and how do you fix it? <1pts>]
+
+# Part 3: Foreign keys and indexes (MASTERS ONLY)
+
+**This entire part is optional for undergraduates but required for MASTERS students.**
+
+The lecture said that `REFERENCES` does **not** build an index, and that following a foreign key to the row it points to uses the *other* table's primary key index, but "hopping the other way" needs an index that you build yourself. Let's see both directions.
+
+```sql
+#TODO [MASTERS ONLY: run EXPLAIN on: SELECT l.quantity, p.description FROM invoice_lines l JOIN products p ON p.id = l.product_id WHERE l.invoice_no = '536365'; (all the lines of ONE invoice). Which index does the plan use on invoice_lines, and which rule built it? Which scan does it use on products? <3pts>]
+#TODO [MASTERS ONLY: run EXPLAIN on: SELECT count(*), sum(l.quantity) FROM invoice_lines l JOIN products p ON p.id = l.product_id WHERE p.stock_code = '85123A'; (all the lines of ONE product; you should get 2322 and 39103). Which scan does the plan use on invoice_lines now, and how many rows does it have to read? <3pts>]
+#TODO [MASTERS ONLY: time that query with \timing on (about 30 ms), create an index on invoice_lines (product_id), time it again (about 3 ms) and show EXPLAIN again <3pts>]
+```
+
+#TODO [MASTERS ONLY: Why does the lookup of all lines of ONE invoice (invoice -> lines) need no index of your own, but the lookup of all lines of ONE product (product -> lines) does? Both columns are foreign keys of invoice_lines. (Hint: the order of the columns in the primary key (invoice_no, product_id, unit_price), and `UNIQUE (state_id, name)` in the lecture.) <3pts>]
+
+# Final checklist
+
+Before you push, check that:
+
+* every `#TODO` has a line afterwards that is filled in with your SQL, the real output, or a written English answer to the question in your own words;
+* `retail.csv` is still **not** in your repository (`git status` should not mention it);
+* the file renders: `quarto render lab08.qmd` produces an HTML page with no errors (nothing in this lab is executed during rendering).
