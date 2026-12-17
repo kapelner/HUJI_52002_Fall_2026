@@ -104,7 +104,7 @@ psql retail
 Let the unit of this dataset be `invoice_no:stock_code`.
 
 ```sql
-#TODO [in one query: the number of rows of retail_raw, the number of distinct rows, and the number of distinct units (you should get 541909, 536641 and 531225) <2pts>]
+#TODO [in one query: the number of rows of retail_raw, the number of distinct rows, and the number of distinct units (you should get 1083818, 536641 and 531225) <2pts>]
 ```
 
 Duplicates are not the only thing to check. Each key must also be spelled one way. Two rows can only be recognized as duplicates if their keys are written identically, and this file has a problem:

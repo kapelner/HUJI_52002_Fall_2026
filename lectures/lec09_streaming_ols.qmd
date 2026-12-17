@@ -10,17 +10,51 @@ format:
     embed-resources: true
 ---
 
-So far we have learned Linux, the operating system that runs most servers and data systems; git, for keeping our code under version control; three ways to store data (CSV files, Parquet files and a database); and SQL, to query and change the data and to count, sum, group, join and reshape it. Last lecture, database adapters let R and Python talk to Postgres directly.
+# Review: The roadmap of where we've been
 
-Now we want to fit models, for the two main goals of statistics: inference and prediction, on a table too big for the memory of the computer doing the fitting. The usual way of fitting a model needs all of the data in memory at once. Last lecture's database adapters offer a way out: R can ask Postgres for the rows a chunk at a time, so it never holds the whole table. But that only helps if the model can be fit one chunk at a time. Such an algorithm is called a **streaming algorithm**, and in this lecture we see that ordinary least squares (OLS) regression is one.
+In the last unit we stored big data in Postgres as **normalized** tables, where each fact lives in exactly one place. Real data arrives dirty, so we cleaned each table with **views**, leaving the raw tables untouched. Only then did we **join** the clean tables into one wide table, the rectangle of $n$ rows and columns that a model needs. Because views are recomputed on every query, new raw rows flow through to the final table by themselves. Here is the whole pipeline on a few rows (the dirt is made up):
 
-The plan:
+```text
+ 1. RAW normalized tables            2. CLEAN normalized tables
+    (never edited)                      (views on the raw tables)
+ +--------------------------+        +--------------------------+
+ | states                   |        | states_clean             |
+ +--------------------------+        +--------------------------+
+ | id  name                 |  --->  | id  name                 |
+ | 47  ' texas '            |        | 47  Texas                |
+ +--------------------------+        +--------------------------+
 
-0. A review of inference from Lecture 8, the setting OLS lives in.
-1. OLS with matrices, the way you learned it in your regression course.
-2. How long it takes, in terms of $n$ (rows) and $p$ (columns), and a simulation that measures it.
-3. Why adding a row does not mean starting over.
-4. Fitting OLS on a million rows streamed out of Postgres.
+ +--------------------------+        +--------------------------+
+ | counties                 |        | counties_clean           |
+ +--------------------------+        +--------------------------+
+ | id    state_id  name     |  --->  | id    state_id  name     |
+ | 2743  47        HARRIS   |        | 2743  47        Harris   |
+ +--------------------------+        +--------------------------+
+
+ +--------------------------+        +--------------------------+
+ | daily_counts             |        | daily_counts_clean       |
+ +--------------------------+        +--------------------------+
+ | county_id  date   cases  |  --->  | county_id  date   cases  |
+ | 2743       12-30  236673 |        | 2743       12-30  236673 |
+ | 2743       12-31  237727 |        | 2743       12-31  237727 |
+ | 2743       12-31  237727 |        |                          |
+ +--------------------------+        +--------------------------+
+                                                   |
+                   JOIN on state_id and county_id  |
+                                                   v
+ 3. JOINED final table (a view on the clean views)
+ +--------------------------------------------------------------+
+ | covid_joined                                                 |
+ +--------------------------------------------------------------+
+ | state  county  date   cases                                  |
+ | Texas  Harris  12-30  236673                                 |
+ | Texas  Harris  12-31  237727                                 |
+ +--------------------------------------------------------------+
+                                                   |
+                       database driver (R, Python) |
+                                                   v
+                                 data frame  -->  model
+```
 
 # Review: inference (Lecture 8)
 
