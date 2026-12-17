@@ -13,7 +13,7 @@ There are heavy tech requirements for this class. I have tried to make a complet
 * [Lab 10, due Jan 10 23:59](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/labs/lab10.qmd) pushed to your github repo
 * [Lab 9, due Jan 3 23:59](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/labs/lab09.qmd) pushed to your github repo
 * [Lab 8, due Dec 27 23:59](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/labs/lab08.qmd) pushed to your github repo-->
-* [Lab 7, due Dec 20 23:59](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/labs/lab07.qmd) pushed to your github repo
+* [Lab 7, due Dec 22 23:59](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/labs/lab07.qmd) pushed to your github repo
 * [Lab 6, due Dec 13 23:59](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/labs/lab06.qmd) pushed to your github repo
 * [Lab 5, due Nov 22 23:59](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/labs/lab05.qmd) pushed to your github repo
 * [Lab 4, due Nov 13 15:59](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/labs/lab04.qmd) pushed to your github repo
