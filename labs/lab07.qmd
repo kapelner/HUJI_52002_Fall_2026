@@ -95,8 +95,19 @@ psql retail
 ```
 
 ```sql
-#TODO [create the table retail_raw with a correctly-typed column for each of the 8 columns of retail.csv, with the numeric type you chose in Part 0 for unit_price (the expected numbers in this lab are for numeric(10,3)) <2pts>]
-#TODO [load retail.csv into it with \copy ... CSV HEADER. You should get COPY 541909 <1pts>]
+CREATE TABLE retail_raw (
+  invoice_no   text,           
+  stock_code   text,           
+  description  text,
+  quantity     integer,        
+  invoice_date timestamp,
+  unit_price   numeric(10,3),  -- four prices have three decimals
+  customer_id  integer,       
+  country      text
+);
+
+\copy retail_raw FROM 'retail.csv' CSV HEADER
+-- COPY 541909
 ```
 
 # Part 1: Is it clean?
@@ -104,7 +115,7 @@ psql retail
 Let the unit of this dataset be `invoice_no:stock_code`.
 
 ```sql
-#TODO [in one query: the number of rows of retail_raw, the number of distinct rows, and the number of distinct units (you should get 1083818, 536641 and 531225) <2pts>]
+#TODO [in one query: the number of rows of retail_raw, the number of distinct rows, and the number of distinct units (you should get 541909, 536641 and 531225) <2pts>]
 ```
 
 Duplicates are not the only thing to check. Each key must also be spelled one way. Two rows can only be recognized as duplicates if their keys are written identically, and this file has a problem:

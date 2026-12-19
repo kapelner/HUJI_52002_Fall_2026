@@ -10,53 +10,8 @@ format:
     embed-resources: true
 ---
 
-# Review: The roadmap of where we've been
 
-In the last unit we stored big data in Postgres as **normalized** tables, where each fact lives in exactly one place. Real data arrives dirty, so we cleaned each table with **views**, leaving the raw tables untouched. Only then did we **join** the clean tables into one wide table, the rectangle of $n$ rows and columns that a model needs. Because views are recomputed on every query, new raw rows flow through to the final table by themselves. Here is the whole pipeline on a few rows (the dirt is made up):
-
-```text
- 1. RAW normalized tables            2. CLEAN normalized tables
-    (never edited)                      (views on the raw tables)
- +--------------------------+        +--------------------------+
- | states                   |        | states_clean             |
- +--------------------------+        +--------------------------+
- | id  name                 |  --->  | id  name                 |
- | 47  ' texas '            |        | 47  Texas                |
- +--------------------------+        +--------------------------+
-
- +--------------------------+        +--------------------------+
- | counties                 |        | counties_clean           |
- +--------------------------+        +--------------------------+
- | id    state_id  name     |  --->  | id    state_id  name     |
- | 2743  47        HARRIS   |        | 2743  47        Harris   |
- +--------------------------+        +--------------------------+
-
- +--------------------------+        +--------------------------+
- | daily_counts             |        | daily_counts_clean       |
- +--------------------------+        +--------------------------+
- | county_id  date   cases  |  --->  | county_id  date   cases  |
- | 2743       12-30  236673 |        | 2743       12-30  236673 |
- | 2743       12-31  237727 |        | 2743       12-31  237727 |
- | 2743       12-31  237727 |        |                          |
- +--------------------------+        +--------------------------+
-                                                   |
-                   JOIN on state_id and county_id  |
-                                                   v
- 3. JOINED final table (a view on the clean views)
- +--------------------------------------------------------------+
- | covid_joined                                                 |
- +--------------------------------------------------------------+
- | state  county  date   cases                                  |
- | Texas  Harris  12-30  236673                                 |
- | Texas  Harris  12-31  237727                                 |
- +--------------------------------------------------------------+
-                                                   |
-                       database driver (R, Python) |
-                                                   v
-                                 data frame  -->  model
-```
-
-# Review: inference (Lecture 8)
+# Review: Prediction and Inference (from Lecture 8)
 
 Recall the setup of the modeling unit of Lecture 8. The response $y$ is a phenomenon in the world which is a function of the $p$ observed covariates collected in a table
 
@@ -64,9 +19,60 @@ $$
 y = f(x_1, \ldots, x_p) + \delta
 $$
 
-where $f$ is unknown and $\delta$ is the "error due to ignorance": everything that drives $y$ but is not among the $p$ covariates in our table. 
+What is $f$? What is $\delta$?
 
-**Inference** seeks to understand *how* the $x$'s affect $y$. Since $f$ could be arbitrarily complicated, we approximate it by a simple functional form $h$ in which each $x_j$'s contribution is clearly defined. For a continuous $y$, the classic choice of $h$ is the linear model
+
+
+
+
+
+where $f$ is unknown and $\delta$ is the "error due to ignorance": everything that drives $y$ but is not among the $p$ covariates we have access to. 
+
+## Prediction
+
+**Prediction** seeks a prediction model which is defined as function $g$. This model is generated usually by estimating it using the $n$ example units (of $p$ measurements) which is called "supervised learning" since you're learning $g$ from old data (the "supervision"). 
+
+$$
+y = g(x_1, \ldots, x_p) + e
+$$
+
+* The goal of creating the model $g$ is to...
+
+
+
+predict/forecase the value of $y$ on future units not seen
+
+* We do not care if $g$ is ...
+
+
+
+
+
+simple or if its pieces mean anything. We only care that it is close to $f$, which is the best anyone can do with these $x$'s.
+* The $e$'s are the **residuals**. They are the sum of three sources: 
+
+
+
+
+**ignorance** ($\delta$), **misspecification** (how far the best $g$ of the chosen kind is from $f$) and **estimation** (how far our fitted $g$ is from that best one). More flexible methods usually shrink misspecification but grow estimation error.
+
+## Estimation and Inference
+
+$$
+y = f(x_1, \ldots, x_p) + \delta
+$$
+
+**Inference** seeks to understand ...
+
+
+
+
+
+*how* the $x$'s affect $y$. Since $f$ could be arbitrarily complicated, we ...
+
+
+
+approximate it by a simple functional form $h$ in which each $x_j$'s contribution is clearly defined. For a continuous $y$, the classic choice of $h$ is the linear model
 
 $$
 \begin{aligned}
@@ -75,11 +81,7 @@ y &= h(x_1, \ldots, x_p) + \varepsilon \\
 \end{aligned}
 $$
 
-where
-
-* The $\beta$'s are the **estimands** (also called **parameters**), the unknown inferential targets. $\beta_j$ is the difference in the average $y$ between two groups of rows whose $x_j$ differs by one unit and whose other $x_{-j}$'s are the same. Usually $\beta_j$ this is an "association", not a "causal effect". If you're interested in what that difference really means, I'm teaching a whole course on it next semester.
-* The error $\varepsilon$ holds two sources of error: ignorance ($\delta$) and **misspecification** (the gap $f - h$ between the true function and the linear form). So the $\varepsilon$'s are larger in mean absolute size than the $\delta$'s.
-* Estimating the $\beta$'s from the $n$ rows of data gives the **estimates** $b_0, b_1, \ldots, b_p$ and the fitted model $g$:
+where $\beta$'s are the **estimands** (also called **parameters**), the unknown inferential targets. Estimating the $\beta$'s from the $n$ rows of data gives the **estimates** $b_0, b_1, \ldots, b_p$ and the fitted model $g$:
 
   $$
   \begin{aligned}
@@ -88,8 +90,124 @@ where
   \end{aligned}
   $$
 
-* The $e$'s are the **residuals**. They add a third source of error, **estimation** error (since the estimate $b_j$ is not exactly the $\beta_j$). On new rows the $e$'s are larger on average than the $\varepsilon$'s; on the rows used for fitting they are smaller, because the fit chases the noise in those very rows.
-* Inference then asks how close the $b$'s are to the $\beta$'s: standard errors, confidence intervals and p-values from hypothesis tests.
+Here, the point is usually not $g$ itself, it's the $b$'s. ($g$ comes an ancillary benefit which still allows you to predict but usually its predictions aren't so good because ...
+
+
+
+
+
+you have high misspecification errror).
+
+Statistical **inference** then asks how close the $b$'s are to the $\beta$'s. That's why you compute standard errors, confidence intervals and p-values for hypothesis tests of $\beta$'s true value(s).
+
+# Featurization
+
+In the last unit we stored big data in Postgres as **normalized** tables, where each fact lives in exactly one place. Real data arrives dirty, so we cleaned each table with **views**, leaving the raw tables untouched. Only then do we **join** the clean tables and compute the columns a model needs, which gives one wide table: the rectangle of $n$ rows with $x_1, \ldots, x_p$ and $y$. Because views are recomputed on every query, new raw rows flow through to the final table by themselves. 
+
+
+
+
+
+On lab 7 you were introduced to a real retail dataset.
+
+Here is the whole pipeline for two Texas counties, Harris (2743) and Dallas (2699). The daily counts are real; `county_profiles` is the imaginary table of Lecture 7, and the dirt (populations stored as text with commas, rows sent twice) is made up:
+
+```text
+ 1. RAW normalized tables                    2. CLEAN and DEDUPed normalized tables
+    (never edited)                              (views on the raw tables)
+ +-----------------------------------+       +-----------------------------------+
+ | county_profiles                   |       | county_profiles_clean             |
+ +-----------------------------------+       +-----------------------------------+
+ | county_id  population  land_sq_mi |  -->  | county_id  population  land_sq_mi |
+ |      2743   4,713,325        1703 |       |      2743     4713325        1703 |
+ |      2743   4,713,325        1703 |       |      2699     2635516         871 |
+ |      2699   2,635,516         871 |       |                                   |
+ +-----------------------------------+       +-----------------------------------+
+
+ +-----------------------------------+       +-----------------------------------+
+ | daily_counts                      |       | daily_counts_clean                |
+ +-----------------------------------+       +-----------------------------------+
+ | county_id   date   cases          |  -->  | county_id   date   cases          |
+ |      2743  12-03  194899          |       |      2743  12-03  194899          |
+ |      2743  12-04  195558          |       |      2743  12-04  195558          |
+ |      2743  12-05  196658          |       |      2743  12-05  196658          |
+ |      2743  12-05  196658          |       |      2743  12-06  198961          |
+ |      2743  12-06  198961          |       |      2699  12-03  143739          |
+ |      2699  12-03  143739          |       |      2699  12-04  144645          |
+ |      2699  12-04  144645          |       |      2699  12-05  146320          |
+ |      2699  12-05  146320          |       |      2699  12-06  148172          |
+ |      2699  12-06  148172          |       |                                   |
+ +-----------------------------------+       +-----------------------------------+
+                                                               |
+                 JOIN on county_id, then compute the features  |
+                                                               v
+ 3. JOINED and FEATURIZED final table (a view on the clean views)
+ +------------------------------------------------------------------------------------------+
+ | covid_model                                                                              |
+ +------------------------------------------------------------------------------------------+
+ |                         x_1         x_2             x_3          x_4                   y |
+ | county_id   date  new_cases  is_weekend  cases_per_100k  log_density  new_cases_tomorrow |
+ |      2743  12-04        659           0          4149.0         7.93                1100 |
+ |      2743  12-05       1100           1          4172.4         7.93                2303 |
+ |      2699  12-04        906           0          5488.3         8.01                1675 |
+ |      2699  12-05       1675           1          5551.9         8.01                1852 |
+ +------------------------------------------------------------------------------------------+
+                                                               |
+                                  database driver (R, Python)  |
+                                                               v
+                                             data frame  -->  model
+```
+
+## Featurization and Context of the Final Table
+
+The table that reaches R / Python is not just any join. We will use it for prediction and / or inference, so it has a specific shape: $n$ rows, one per unit we are modeling, with columns
+
+$$
+x_1, \; x_2, \; \ldots, \; x_p, \; y
+$$
+
+In the final table above, one row is one county on one day, and $y$ is the county's new cases *tomorrow*. The columns `county_id` and `date` only say which row is which; they are not features. Neither $y$ nor any of the four $x$'s is a column in the clean tables. We had to compute them. Only 12-04 and 12-05 survive from the four days: 12-03 has no day before it to subtract, and 12-06 has no tomorrow yet.
+
+Some $x_j$'s are raw columns, used as they are. Others are **derived features**, computed from the raw data. Creating them is called **featurization** (or **feature engineering**). Here are the four from the diagram and a few more:
+
++------------------------------+------------------------------+--------------------------------------------+
+| Feature $x_j$                | Made from                    | How                                        |
++:=============================+:=============================+:===========================================+
+| `new_cases`                  | `cases` (a running total)    | today minus yesterday, with `lag()` or a   |
+|                              |                              | self-join                                  |
++------------------------------+------------------------------+--------------------------------------------+
+| `new_cases_avg7`             | `new_cases`                  | average over the last 7 days, with a       |
+|                              |                              | window function                            |
++------------------------------+------------------------------+--------------------------------------------+
+| `is_weekend`                 | `date`                       | 1 on Saturday and Sunday, 0 otherwise      |
+|                              |                              | (offices report less)                      |
++------------------------------+------------------------------+--------------------------------------------+
+| `is_texas`, `is_ohio`, ...   | `state`                      | one 0/1 **dummy** column per state,        |
+|                              |                              | leaving one state out as the reference     |
++------------------------------+------------------------------+--------------------------------------------+
+| `cases_per_100k`             | `cases`, `population`        | `100000.0 * cases / population`            |
++------------------------------+------------------------------+--------------------------------------------+
+| `log_density`                | `population`, `land_sq_mi`   | log of people per square mile              |
++------------------------------+------------------------------+--------------------------------------------+
+
+It is done because:
+
+1. **Models need numbers.** The linear model multiplies each $x_j$ by a $\beta_j$, and you cannot multiply `'Texas'` or a date by anything. Text, categories and dates must first become numeric columns.
+2. **The signal may be there, but in a form the model cannot use.** A linear $h$ can only add up weighted columns. It cannot divide `cases` by `population` or discover weekends inside `date` by itself. If we hand it the right column, the simple $h$ gets closer to $f$, which means less *misspecification* error.
+3. **The information may sit in other rows or other tables.** Yesterday's count is in a different row, and the population is in a different table. Bringing them into this row gives the model information the row did not have, which means less *ignorance* error ($\delta$).
+4. **It makes the $\beta$'s answer the question we care about.** For inference, "per additional case per 100,000 people" is comparable between a huge county and a tiny one. "Per additional case" is not.
+
+Choosing good features takes knowledge of the subject, and it often improves a model more than switching to a fancier algorithm does.
+
+Two warnings:
+
+* **Don't use the future.** Each $x_j$ may use only what was known when the prediction would be made. A 7-day average that includes tomorrow has the answer inside it. This is called **leakage**: the model looks wonderful on your data and then fails in real life.
+* **Featurization makes $p$ grow.** The `state` column alone becomes 54 dummy columns (55 states and territories, minus the reference). We will see shortly what a large $p$ does to the runtime.
+
+Where do we compute the features? Ones that need only arithmetic, joins and windows can go in the same SQL view that does the join, as in the diagram, for the same reasons we clean in SQL (Lecture 8). Dummies are usually left to R / Python: `lm` in R makes them automatically from a factor or text column.
+
+
+# Linear Model Estimation
 
 How to do the estimation (how to compute the $b$'s)?
 
