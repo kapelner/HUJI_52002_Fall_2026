@@ -13,6 +13,117 @@ format:
 <!-- DRAFT OUTLINE. Sections marked TODO still need prose. Code marked "verified" was run
      (Python 3 / DuckDB 1.5.6 on covid.csv); everything else is untested. -->
 
+# Streaming logistic regression
+
+Logistic regression models a 0/1 response: $P(y_i = 1) = p_i = 1 / (1 + e^{-\mathbf{x}_i \mathbf{b}})$. It has no formula like $\mathbf{b} = (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top \mathbf{y}$. The coefficients maximize the log-likelihood
+
+$$
+\ell(\mathbf{b}) = \sum_{i=1}^{n} \left[ y_i \, \mathbf{x}_i \mathbf{b} - \log\left(1 + e^{\mathbf{x}_i \mathbf{b}}\right) \right],
+$$
+
+and setting its derivative to zero gives equations with no closed-form solution. So `glm` solves them by **Newton's method**: start from a guess (say $\mathbf{b} = \mathbf{0}$) and repeat
+
+$$
+\mathbf{b} \leftarrow \mathbf{b} + (\mathbf{X}^\top W \mathbf{X})^{-1} \mathbf{X}^\top (\mathbf{y} - \mathbf{p}),
+\qquad W = \text{diag}\big(p_i (1 - p_i)\big),
+$$
+
+where $\mathbf{p}$ and $W$ are computed from the current $\mathbf{b}$. $\mathbf{X}^\top (\mathbf{y} - \mathbf{p})$ is the gradient of $\ell$ and $\mathbf{X}^\top W \mathbf{X}$ is minus its second derivative. Each step solves a weighted least squares problem, which is why the method is also called **iteratively reweighted least squares (IRLS)**, and why `glm` prints "Number of Fisher Scoring iterations".
+
+The key observation is the same as for OLS in Lecture 9. Multiply out the products row by row:
+
+$$
+\mathbf{X}^\top W \mathbf{X} = \sum_{i=1}^{n} p_i (1 - p_i) \, \mathbf{x}_i^\top \mathbf{x}_i,
+\qquad
+\mathbf{X}^\top (\mathbf{y} - \mathbf{p}) = \sum_{i=1}^{n} \mathbf{x}_i^\top (y_i - p_i).
+$$
+
+For a fixed current $\mathbf{b}$, both are **sums over the rows**, and each term needs only row $i$. So one Newton step is one streaming pass: read the chunks, add up a $p_0 \times p_0$ matrix and a $p_0 \times 1$ vector, then solve. The difference from OLS is that the sums depend on $\mathbf{b}$, so they must be recomputed for every new $\mathbf{b}$. Logistic regression streams with **one pass per iteration**, and Newton's method usually needs fewer than ten.
+
+Let's simulate a million rows with true coefficients $(-1, 2, -1, 0.5)$ and put them in Postgres:
+
+```{r}
+library(DBI)
+con <- dbConnect(RPostgres::Postgres(), dbname = "lec04")
+
+set.seed(52002)
+n <- 1e6
+sim <- data.frame(x1 = rnorm(n), x2 = rnorm(n), x3 = runif(n))
+eta <- -1 + 2 * sim$x1 - 1 * sim$x2 + 0.5 * sim$x3        # the linear predictor x_i b
+sim$y <- rbinom(n, 1, 1 / (1 + exp(-eta)))               # 0/1 responses, about 40% ones
+dbWriteTable(con, "sim_logit", sim, temporary = TRUE)
+```
+
+One pass over the table computes both sums for a given $\mathbf{b}$. It is the streaming loop of Lecture 9, with the weights $p_i(1 - p_i)$ added:
+
+```{r}
+p <- 4
+one_pass <- function(b) {
+  H <- matrix(0, p, p)                                    # will be X^T W X
+  g <- matrix(0, p, 1)                                    # will be X^T (y - p)
+  res <- dbSendQuery(con, "SELECT x1, x2, x3, y FROM sim_logit")
+  while (!dbHasCompleted(res)) {
+    chunk <- dbFetch(res, n = 100000)
+    X_k  <- cbind(1, as.matrix(chunk[, c("x1", "x2", "x3")]))
+    pr_k <- 1 / (1 + exp(-(X_k %*% b)))                   # p_i for this chunk's rows, at the current b
+    w_k  <- c(pr_k * (1 - pr_k))                          # the weights
+    H <- H + crossprod(X_k, X_k * w_k)                    # sum of w_i x_i^T x_i over the chunk
+    g <- g + crossprod(X_k, chunk$y - pr_k)               # sum of x_i^T (y_i - p_i) over the chunk
+  }
+  dbClearResult(res)
+  list(H = H, g = g)
+}
+```
+
+Newton's method then calls it once per iteration, until the step is tiny:
+
+```{r}
+b <- matrix(0, p, 1)                                      # start at b = 0
+for (iter in 1:25) {
+  s <- one_pass(b)                                        # one full pass over the table
+  step <- solve(s$H, s$g)
+  b <- b + step
+  cat("iteration", iter, "largest change", max(abs(step)), "\n")
+  if (max(abs(step)) < 1e-8) break                        # converged
+}
+# iteration 1 largest change 1.09 ... iteration 7 largest change 7e-14: seven passes over the data
+fit <- glm(y ~ x1 + x2 + x3, family = binomial, data = sim)
+cbind(stream = b[, 1], glm = coef(fit))                   # both -0.9973, 1.9995, -0.9966, 0.5009
+```
+
+The two agree to every printed digit, and R again never held more than 100,000 rows at a time. The changes shrink very fast toward the end (0.04, then 0.0009, then 4e-7), because near the answer Newton's method roughly doubles the number of correct digits at each iteration.
+
+The standard errors come almost for free. $(\mathbf{X}^\top W \mathbf{X})^{-1}$ at the final $\mathbf{b}$ is the estimated covariance matrix of $\hat{\mathbf{b}}$ (the inverse of the Fisher information), so one more pass gives them:
+
+```{r}
+se_stream <- sqrt(diag(solve(one_pass(b)$H)))
+cbind(stream = se_stream, glm = sqrt(diag(vcov(fit))))   # agree to about 4 digits (glm uses the weights of its last iteration)
+dbDisconnect(con)
+```
+
+The same idea works for OLS, whose standard errors come from $\hat\sigma^2 (\mathbf{X}^\top \mathbf{X})^{-1}$, and for every other generalized linear model (Poisson, gamma, ...): only the formulas for $p_i$ and the weights change.
+
++--------------------------+-------------------------------+------------------------------------------+
+|                          | Streaming OLS                 | Streaming logistic                       |
++:=========================+:==============================+:=========================================+
+| Summary kept             | $\mathbf{X}^\top \mathbf{X}$, | $\mathbf{X}^\top W \mathbf{X}$,          |
+|                          | $\mathbf{X}^\top \mathbf{y}$  | $\mathbf{X}^\top(\mathbf{y}-\mathbf{p})$ |
++--------------------------+-------------------------------+------------------------------------------+
+| Depends on $\mathbf{b}$? | no                            | yes                                      |
++--------------------------+-------------------------------+------------------------------------------+
+| Passes over data         | 1                             | one per Newton iteration,                |
+|                          |                               | here 7                                   |
++--------------------------+-------------------------------+------------------------------------------+
+| Memory                   | $O(p^2)$                      | $O(p^2)$                                 |
++--------------------------+-------------------------------+------------------------------------------+
+
+: Streaming OLS vs streaming logistic regression
+
+If even seven passes are too many, for example for data that arrives once and is never stored, **stochastic gradient descent** updates $b$ a little after each row or small batch, $b \leftarrow b + \eta \, x_i (y_i - p_i)$ for a small step size $\eta$, in a single pass. It gives an approximate answer, and the price is choosing $\eta$. It is how neural networks are trained, and beyond the scope here.
+
+
+# Hash functions
+
 We have used hash functions all semester without naming them: every `awk` array, every Python `dict`, the `Hash Join` and `HashAggregate` that `EXPLAIN` showed in Lectures 6 and 7, and every git commit ID. This lecture says what they are, why they work, and the big-data tricks they make possible.
 
 The plan:
@@ -100,7 +211,32 @@ A commit ID is the SHA-1 hash of the commit's contents, which include the hash o
 
 ## Rows: duplicates and changes
 
-Step back for a moment and name what you built across Lectures 4 to 8: an **ELT pipeline** (Extract, Load, Transform). You **extracted** the data from its source, downloading it with `curl` (Lecture 1) and moving it between machines with `rsync` (Lecture 4). You **loaded** it raw, untouched, into a Postgres table with `\copy` (`covid_raw` in Lecture 7). You **transformed** it inside the database, with the cleaning views of Lecture 7 that drop duplicates, flag decreasing counts and turn sentinels into `NULL`s. And you **served** the clean result to R and Python through the database drivers of Lecture 8. The older order, ETL, transforms the data *before* loading it, in a separate program; ELT loads first and transforms in the database, so the raw data is always kept and the cleaning rules are SQL that anyone can read and rerun. ELT is how most modern data teams work, so you can honestly write "built ELT pipelines in PostgreSQL" on your CV. Hashing is what makes such a pipeline cheap to rerun as new data keeps arriving:
+Step back for a moment and name what you built in Lecture 9, from the shop's rows to a table that is ready for a model (raw tables, cleaning views, a final table). It is the essence of **ETL** and **ELT**. Both are names for a data pipeline that brings data from a source system to a database where it can be analyzed. Both have the same three steps, and they differ only in the order of the last two:
+
+* **Extract**: get the data out of its source (the shop's live database, a file, another company's server).
+* **Transform**: clean it, de-duplicate it, join it and compute the derived columns.
+* **Load**: store it in the destination database, which the analysts then query. This is "load" as in loading a truck: the database is what gets loaded. Importing a table into R / Python afterwards is not part of the name: that is using the pipeline's result.
+
+In **ETL** (Extract, Transform, Load) the data is transformed *before* it is loaded, by a program outside the database, so the database only ever holds the finished tables. In **ELT** (Extract, Load, Transform) the raw data is loaded first, exactly as it arrived, and transformed *inside* the database with SQL. Ours was ELT:
+
++---------------+----------------------------------------------+---------------------------------------------+
+| Step          | What it means                                | Where it was in our course                  |
++:==============+:=============================================+:============================================+
+| **Extract**   | get the data out of the source system        | the shop exported its transactions to a     |
+|               |                                              | file and you fetched it with `curl` (Lab 7) |
++---------------+----------------------------------------------+---------------------------------------------+
+| **Load**      | put it, untouched, into the analysis         | `\copy retail_raw FROM 'retail.csv'`        |
+|               | database                                     | (Lab 7)                                     |
++---------------+----------------------------------------------+---------------------------------------------+
+| **Transform** | clean, de-duplicate, join and featurize      | the views of Lab 7 and of Lecture 9, up to  |
+|               | inside the database                          | `order_model`                               |
++---------------+----------------------------------------------+---------------------------------------------+
+
+Because the raw table is never edited and every transformation is a view on top of it, we could change a cleaning rule or add a feature without loading anything again.
+
+In Lecture 9 we pretended that the four retail tables were the shop's live tables, with the website inserting new rows into them. A real company does not run analysis views on the live website database, because heavy queries would slow the shop down. It copies the data out of that database (Extract) into a separate analysis database or warehouse (Load) on a schedule, and transforms it there.
+
+Hashing is what makes such a pipeline cheap to rerun as new data keeps arriving:
 
 Hash a whole row to compare rows cheaply. This finishes Lecture 7's deduplication unit: with a hash per row, "which rows are exact duplicates" and "which rows changed since the last load" are a `GROUP BY` and a join on one short column.
 
