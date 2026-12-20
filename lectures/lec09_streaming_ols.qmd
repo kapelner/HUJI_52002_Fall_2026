@@ -13,7 +13,7 @@ format:
 
 # Review: Prediction and Inference (from Lecture 8)
 
-Recall the setup of the modeling unit of Lecture 8. The response $y$ is a phenomenon in the world which is a function of the $p$ observed covariates collected in a table
+Recall the setup of the modeling unit of Lecture 8. The response $y$ is a phenomenon in the world we wish to understand. We view it as a function of $p$ observed covariates:
 
 $$
 y = f(x_1, \ldots, x_p) + \delta
@@ -26,11 +26,11 @@ What is $f$? What is $\delta$?
 
 
 
-where $f$ is unknown and $\delta$ is the "error due to ignorance": everything that drives $y$ but is not among the $p$ covariates we have access to. 
+$f$ is an unknown function, likely highly non-linear with interactions. $\delta$ is the "error due to ignorance": everything that drives $y$ but is not among the $p$ covariates we have access to. 
 
 ## Prediction
 
-**Prediction** seeks a prediction model which is defined as function $g$. This model is generated usually by estimating it using the $n$ example units (of $p$ measurements) which is called "supervised learning" since you're learning $g$ from old data (the "supervision"). 
+**Prediction** seeks a prediction model which is defined as function $g$. This model is usually found by estimating it using the $n$ example units (each wthi $p$ measurements). This process is known as "supervised learning" since you're learning $g$ from old data (the "supervision"). 
 
 $$
 y = g(x_1, \ldots, x_p) + e
@@ -48,8 +48,12 @@ predict/forecase the value of $y$ on future units not seen
 
 
 
-simple or if its pieces mean anything. We only care that it is close to $f$, which is the best anyone can do with these $x$'s.
+simple, complicated nor how the $x_j$'s combine. We only care that it is close to $f$, which is the best anyone can do with these $x$'s.
+
 * The $e$'s are the **residuals**. They are the sum of three sources: 
+
+
+
 
 
 
@@ -81,7 +85,7 @@ y &= h(x_1, \ldots, x_p) + \varepsilon \\
 \end{aligned}
 $$
 
-where $\beta$'s are the **estimands** (also called **parameters**), the unknown inferential targets. Estimating the $\beta$'s from the $n$ rows of data gives the **estimates** $b_0, b_1, \ldots, b_p$ and the fitted model $g$:
+where $\beta$'s are the **estimands** (also called **parameters**), the unknown inferential targets which define the contribution of the $x_j$'s (the goal). Estimating the $\beta$'s from the $n$ rows of data gives the **estimates** $b_0, b_1, \ldots, b_p$ and the fitted model $g$:
 
   $$
   \begin{aligned}
@@ -90,7 +94,7 @@ where $\beta$'s are the **estimands** (also called **parameters**), the unknown 
   \end{aligned}
   $$
 
-Here, the goal is usually not $g$ itself, it's estimating $b$'s. ($g$ comes an ancillary benefit which still allows you to predict but usually its predictions aren't so good because ...
+Here, the goal is usually not $g$ itself, it's the accurate estimation of the $b$'s. ($g$ comes an ancillary benefit which still allows you to predict but usually its predictions aren't so good because ...
 
 
 
@@ -102,12 +106,16 @@ Statistical **inference** then asks how close the $b$'s are to the $\beta$'s. Th
 
 # Featurization
 
-In the last unit we stored big data in Postgres as **normalized** tables, where each fact lives in exactly one place. Real data arrives dirty, so we cleaned each table with **views**, leaving the raw tables untouched. Only then do we **join** the clean tables and compute the columns a model needs, which gives one final "wide format" table: the rectangle of $n$ rows with $x_1, \ldots, x_p$ and $y$. Because views are recomputed on every query, new raw rows flow through to the final table by themselves using the database adapter in R/Python.
+In the last unit we stored big data in Postgres as **normalized** tables. 
+
+Real data arrives dirty, so we cleaned each table with **views**, leaving the raw tables untouched. Only then do we **join** the clean tables and compute the columns a model needs, which gives one final "wide format" table: the rectangle of $n$ rows with $x_1, \ldots, x_p$ and $y$. 
+
+Views are recomputed on every query, new raw rows flow through to the final table by themselves.
 
 
 ## Featurization and Context of the Final Table
 
-The table that is imported into R / Python as a data frame is not just any join. It is built for a specific purpose, and the purpose decides what one row is and which columns it needs:
+That final table can then be imported into R / Python as a data frame. The final table is not just any join. It is built for a specific purpose, and the purpose decides the definition of the units (the row) and the features (the columns). The common purposes:
 
 * **Exploration**: a first look at the data
 * **Plotting**: illustrating the data (we may get to some of this later)
@@ -119,36 +127,45 @@ This unit is about the last two. Both fit a model, so the table has a specific s
 
 We
 $$
-x_1, \; x_2, \; \ldots, \; x_p, \; y, <\text{optional others e.g., dates, id, etc}>
+x_1, \; x_2, \; \ldots, \; x_p, \; y, <\text{optional metadata e.g., dates, id, etc}>
 $$
 
 Where do the $x_j$'s and $y$ come from?
 
 * Some $x_j$'s / $y$ are raw columns from the join of the cleaned normalized tables, used as they are. 
-* Some $x_j$'s are **derived features**, computed from the raw data. Creating them is called **featurization** (or **feature engineering**). The response $y$ itself can also be derived or engineered. It's the metric you care about modeling so you define it as you wish based on context.
+* Some $x_j$'s are **derived features**, computed from the raw data. Creating them is called **featurization** (or **feature engineering**). The response $y$ itself can also be derived from the raw data. It's the metric of the phenomenon you care about modeling so its definition is based on context.
 
 Why do we need to derive features?
 
-1. For both inference and prediction: **The information may sit in other rows or other tables.** For unit $i$, yesterday's count is in a different row (in a sorted table it's in the $i-1$ row). So you need to bring that value into the $i$ row so the model sees it. This is important .
-2. For inference: **it makes the $\beta$'s answer the question we care about.**  "per additional case per 100,000 people" must have the column "cases/person". You usually don't do goose chases here, you know what you want to study and you derive just thos vari
-3. For prediction: reduces both ignorance and misspecification error. Using transformations of raw variables such as ratios can reduce misspecification error. Deriving a "weekend" dummy or "national holiday dummy" from a datestamp can even reduce ignorance error. Really good prediction models likely can figure the simple raw data transformations automatically, so you have to work harder here to beat defaults. Choosing good features takes knowledge of the subject, and it often improves a model more than switching to a fancier algorithm does.
+1. For both inference and prediction: **The information may sit in other rows** For example, "yesterday's count" for unit $i$ is in a different row (in a sorted table it's in the $i-1$ row). So you need to bring that value into the $i$ row so the model sees it.
+2. For inference: **it makes the $\beta$'s answer the question we care about.**  "per additional case per 100,000 people" must have the column "cases/person". You usually don't do goose chases here, you know what you want to study and you derive just those features.
+3. For prediction: intelligent transformations can reduce both ignorance and misspecification error. Maybe using a ratio per person, per day, etc can reduce misspecification error. Instead of using a datestamp, you can derive a "is a weekend?" binary variable or "is anational holiday?" binary variable and that can reduce ignorance error. Really good $g$-fitting prediction algorithms likely can figure out the simple raw data transformations automatically, so you have to work harder here to beat defaults. Choosing good features takes knowledge of the subject, and it often improves a model more than switching to a fancier algorithm does.
 
 
 ### Note: models need numbers for features and response
 
-The function $g$ cannot accept $x_j =$ `Texas` or a datetime. However handling non-numeric data types is the least important for as, as modern prediction/inference packages in R/Python handle this derivation internally. For categorical data types such as state, the process is called "dummification" which turns each of the $K$ categories into $K-1$ binary on/off columns. Dates can be converted into integer timestamps, etc.
+The function $g$ cannot accept $x_j =$ `Texas` or a raw datetime. Usually the handling of non-numeric data types is done within the modern prediction/inference packages in R/Python internally. A few things to know:
+* For nominal features (such as state in the covid dataset), the process is called "dummification" which turns each of the $K$ categories into $K-1$ binary on/off columns. Usually rare categories are consolidated into one category called "other", so in practice it's $< K-1$. 
+* For ordinal features, they are treated as integers (Low-Medium-High becomes 1-2-3) or as nominal.
+* Dates can be converted into integers counting seconds from some start time. 
 
 ### Warnings
 
 * **Don't use the future.** Each $x_j$ may use only what was known when the prediction would be made. A 7-day average that includes tomorrow has the answer inside it. This is called **leakage**: the model looks wonderful on your data and then fails / is inaccurate in real life.
-* **Featurization increase $p$** as each newly derived feature means more column(s). Categorical columns can be a shocker, e.g., adding `state` alone becomes 54 dummy columns. High $p$ relative to $n$ leads to 
-  * **overfitting** which degrades both inference (standard errors get larger, confidence intervals get larger, p-values get larger) and prediction (future prediction error increases) Your class next semester will likely spend a lot of time talking about how toxic this it.
-  * Increased algorithm runtime. We will see this later today.
+* **Featurization increase $p$** as each newly derived feature means more column(s). Categorical columns can be a shocker, e.g., adding `state` alone becomes 54 dummy columns. High $p$ relative to $n$ leads to **overfitting** which degrades 
+  * inference
+    * standard errors get larger so your estimation suffers 
+    * confidence intervals get larger so they become more useless 
+    * p-values get larger so you lose power
+    * runtime gets longer (we will see this later today)
+    * numerical errors and convergence problems worsen
+  * and prediction 
+    * future prediction error increases (your class next semester will likely spend a lot of time talking about how toxic this is).
+    * algorithm runtime worsens
 
 #### Featurization computation
 
-Where do we compute the features? Ones that need only arithmetic, joins and windows can go in the same SQL view that does the join, for the same reasons we clean in SQL (Lecture 8). 
-
+Where do we compute the features? For those that need only arithmetic (the usual case), joins and windows can go in the same SQL view that does the join, for the same reasons we clean in SQL (Lecture 8). 
 
 # Review: The Whole Pipeline
 
@@ -161,23 +178,28 @@ In lab 7 you were introduced to a real retail dataset from a company in the UK. 
 
 which we will treat as the "live raw tables". Meaning, as orders come in, these tables will be receiving new rows as the website's ORM will be sending `INSERT` statements to postgres appropriately.
 
-Imagine we're the data scientist at the company. Let's walk through the whole pipeline, up to a final table for an inference question. (Note: doing this on a live database comes with other problems we will talk about in lec10 but for now let's proceed).
+Imagine we're the data scientist at the company. Let's walk through the whole pipeline, from an inference question, to the data frame, to the actual inference. (Note: doing this on a live database comes with other problems we will talk about in lec10 but for now let's proceed).
 
-About 10% of orders are exports. Imagine we want to answer the following question: *do UK customers place different-sized Internet orders customers outside of the UK?* 
+About 10% of orders are exports. Imagine we want to answer the following question: *do our UK customers place different-sized orders than our customers outside of the UK?* 
 
-* **The unit** is one order: a real invoice that is not a cancellation, has a known customer.
-* We'll assume a linear model. **The inferential target** is the $\beta_j$ where the $j$ feature $x_j$ must then be defined to be "1 if the order is UK and 0 if export".
-* **The response $y$** is `log_order_value`, the natural log of the order's value (the sum of `quantity * unit_price` over its product lines). It is continuous. As you may have learned in your regression class, we take the log because order values for two main reasons:
-  * are very skewed (most are a few hundred pounds, a few are tens of thousands) which usually violates linear model assumptions ruining inference, and
+* **The unit** is one order: a real non-cancelled invoice from a known customer.
+* We'll assume a linear model. **The inferential target** is the $\beta_j$ where the $j$ feature $x_j$ must then be defined 
+
+
+
+
+to be "1 if the order is UK and 0 if export".
+* For the **response $y$** we'll use `log_order_value`, the natural log of the order's value (the sum of `quantity * unit_price` over its product lines). It is continuous. As you may have learned in your regression class, we take the log for two main reasons:
+  * the unlogged $y$ values are very skewed (most are a few hundred pounds, a few are tens of thousands) which usually violates linear model assumptions ruining inference, and
   * because with a log response each $\beta_j$ is nicely interpretable as the approximate *percent* difference in order value between UK and export.
 
-More review from your regression class. Maybe a comparison of the two averages alone can answer it? But in observational data, the problem there is the classic reason why you use a multivariate analysis: order sizes between UK vs export may differ...
-* between orders of a few products and orders of many, 
+More review from your regression class. Why can't we just compare the average order price in UK vs the average order price outside of the UK? In observational data, this problem is the classic reason why you use a multivariate analysis: order sizes between UK vs export may differ...
+* between orders of a one individual product and orders of many products, 
 * between weekdays and Sundays, 
 * arond winter holiday season  
 * and more (but we'll stop with those three otherwise this will turn into the business school's linear regression class)
 
-which means using the naive differences in averages won't actually answer your question. The multivariate analysis might not either, which is why maybe you should take more course next Spring...
+which means using the naive differences in averages won't actually answer your question. The multivariate analysis might not either, which is why maybe you should take my course next Spring...
 
 Anways, those "differing" features should then enter the linear model too. So what is the table that will be imported into R/Python? It has featurization with $p=4$ and a transformed response:
 
@@ -185,7 +207,7 @@ Anways, those "differing" features should then enter the linear model too. So wh
 | Feature $x_j$     | Made from                   | How                                        |
 +:==================+:============================+:===========================================+
 | `is_uk`           | `country`                   | 1 if `'United Kingdom'`, 0 otherwise       |
-|                   |                             | (a dummy) <- **Our inferential target**    |
+|                   |                             | (a dummy), the **inferential target**      |
 +-------------------+-----------------------------+--------------------------------------------+
 | `n_products`      | the order's rows in         | the number of different products on the    |
 |                   | `invoice_lines`             | order, with a `GROUP BY` and a `count`     |
@@ -196,7 +218,7 @@ Anways, those "differing" features should then enter the linear model too. So wh
 | `is_q4`           | `invoice_date`              | 1 in October, November and December, 0     |
 |                   |                             | otherwise                                  |
 +-------------------+-----------------------------+--------------------------------------------+
-| **Response $y$**  | **Made from**               | **How**                                    |
+|  Response $y$     | Made from                   | How                                        |
 +-------------------+-----------------------------+--------------------------------------------+
 | `log_order_value` | `quantity` and `unit_price` | the natural log of the sum of              |
 |                   | of the order's rows in      | `quantity * unit_price` over the order's   |
@@ -349,7 +371,7 @@ Two things to keep in mind when you read the $b$'s of this model:
 * `n_products` is part of the order itself, so with it in the model the $b$ of `is_uk` compares UK and export orders that have the *same number of products*. That is a narrower question than "which orders are bigger": if export orders are bigger partly because they hold more products, that part is now credited to `n_products`.
 * The rows are not independent: the 18,402 orders come from 4,334 customers, and orders of one customer resemble each other. When we run linear regression, the usual standard errors for $b$'s are too small and thus inference will be wrong. You'll need a more advanced regression class to fix this.
 
-An alternative analysis is to make the customer the unit, one row per customer: that fixes the independence, but it's a different analysis and would lose the important features (`n_products`, `is_sunday` and `is_q4`).
+An alternative analysis is to make the customer the unit, one row per customer: that fixes the independence, but it's a different analysis and would lose the important features (`n_products`, `is_sunday` and `is_q4`). Again, not a business regression class. Not even a regression class! We just need **a** regression for this demo and we've already went overboard.
 
 Now to answer the question we need to actually do the linear regression! So let's quickly review...
 
@@ -357,7 +379,7 @@ Now to answer the question we need to actually do the linear regression! So let'
 
 How to do the estimation (how to compute the b's)?
 
-There are many algorithms used to compute the b's for the same linear h (OLS, least absolute deviation, weighted least squares, ridge and lasso, robust, quantile, Bayesian). The most popular is **ordinary least squares (OLS)**, and it is what we will discuss in this lecture. 
+There are many algorithms used to "do the regression" i.e., compute the b's for the same linear h (OLS, least absolute deviation, weighted least squares, ridge and lasso, robust, quantile, Bayesian). The most popular is **ordinary least squares (OLS)**, and it is what we will discuss in this lecture. 
 
 Let's quickly remind ourselves on how to compute OLS. You've seen this in previous classes so we won't rederive it from first principles.
 
@@ -419,6 +441,12 @@ b exists as long as XᵀX is invertible which is equivalent to no column of X is
 # The runtime of OLS as a function of n and p
 
 Count the arithmetic operations in each step. We'll do this on whiteboard.
+
+
+
+
+
+
 
 $$
 \mathbf{X}^\top \mathbf{X} = \begin{bmatrix} \mathbf{x}_1^\top & \mathbf{x}_2^\top & \cdots & \mathbf{x}_n^\top \end{bmatrix}
@@ -603,21 +631,8 @@ With A = XᵀX, the right side needs only matrix-vector products with the old in
 
 Let's watch all of this happen on the retail database: orders arrive, the tables grow, and we fit the `order_model` regression both ways. It needs the `retail` database of Lab 7 with the views we created above (`order_model` and the three `_clean` views), and three terminals. The two scripts are in `lectures/scripts/lec09/`.
 
-**Terminal 1: the shop.** A Python script plays the website. Each new order is a copy of a random real order (the same country, products, prices and quantities) with a new invoice number `S000001`, `S000002`, ... and the current time, and one order in ten comes from a brand-new customer. So three of the normalized tables grow, `customers`, `invoices` and `invoice_lines`, at about 10 rows per second:
 
-```bash
-python3 $HOME/workspace/HUJI_52002_Fall_2026/lectures/scripts/lec09/add_orders.py     # needs psycopg; runs until you press Ctrl-C
-# copying from 5832 real orders, about 10 rows per second (Ctrl-C to stop)
-# 02:33:37  S000001: 1 invoice + 2 lines   (3 rows so far)
-# 02:33:37  S000002: 1 invoice + 7 lines   (11 rows so far)
-# ...
-```
-
-**Terminal 2: the database.** Check in Postgres that the rows are really arriving. `\watch 5` runs the query again every 5 seconds until you press Ctrl-C:
-
-```bash
-psql retail
-```
+**Terminal 1: the database.** Check in Postgres that rows are really arriving. `\watch t` runs the query on a loop:
 
 ```sql
 SELECT (SELECT count(*) FROM customers)     AS customers,
@@ -628,6 +643,17 @@ SELECT (SELECT count(*) FROM customers)     AS customers,
 -- this reruns the previous query every 2 seconds and prints a timestamp
 -- use CTRL+C to stop 
 ```
+
+**Terminal 1: the shop.** A Python script plays the website. Each new order is a copy of a random real order (the same country, products, prices and quantities) with a new invoice number `S000001`, `S000002`, ... and the current time, and one order in ten comes from a brand-new customer. So three of the normalized tables grow, `customers`, `invoices` and `invoice_lines`, at about 10 rows per second:
+
+```bash
+python3 $HOME/workspace/HUJI_52002_Fall_2026/lectures/scripts/lec09/add_orders.py     # needs psycopg; runs until you press Ctrl-C
+# copying from 5832 real orders, about 10 rows per second (Ctrl-C to stop)
+# 02:33:37  S000001: 1 invoice + 2 lines   (3 rows so far)
+# 02:33:37  S000002: 1 invoice + 7 lines   (11 rows so far)
+# ...
+```
+
 
 Nothing was done to `order_model` or to the clean views. They are views on the raw tables, so the new orders flow through the cleaning and the join by themselves.
 
@@ -682,10 +708,14 @@ Rscript $HOME/workspace/HUJI_52002_Fall_2026/lectures/scripts/lec09/ols_batch_vs
 
 # Caveats
 
-* **Rounding.** Forming $\mathbf{X}^\top \mathbf{X}$ squares the **condition number** of the problem (roughly, how much rounding errors get magnified), so the normal equations lose about twice as many digits as `lm`'s QR method. For well-behaved features like ours it doesn't matter. When features are on very different scales or nearly collinear, center and scale them first; there are also streaming versions of QR.
-* **Not everything streams this nicely.** OLS streams because its sufficient statistics are sums. The mean ($\sum y_i$ and $n$) and the variance ($\sum y_i$, $\sum y_i^2$ and $n$) stream the same way. The median does not: no fixed-size summary gives the exact median of a stream, and one needs approximate algorithms instead. Methods without a closed form, like logistic regression, take several passes (one per iteration of the fitting algorithm), each of which streams. That is where Lecture 10 starts.
+* **Rounding.** Forming XᵀX squares the **condition number** of the problem (roughly, how much rounding errors get magnified), so running OLS this way loses about twice as many digits as the standard QR method to run OLS which we didn't discuss. For well-behaved features like ours it doesn't matter. When features are on very different scales or nearly collinear, center and scale them first. Or use the streaming versions of the QR method for OLS.
+* **Not everything streams this nicely.** OLS streams because its sufficient statistics are sums. 
+  * The mean ($\sum y_i$ and $n$) and 
+  * the variance ($\sum y_i$, $\sum y_i^2$ and $n$) stream the same way. 
+  * The median does not: no fixed-size summary gives the exact median of a stream, and one needs approximate algorithms instead. 
+  * Methods without a closed form, like logistic regression (which we will see soon) and the rest of generalized linear models also do not stream so nicely.
 
-# Answer to our question (in case you're curious)
+# The answer to our question (in case you're curious)
 
 Do UK customers place different-sized orders than customers outside of the UK? Here is the regression on the 18,402 real orders (run it before the demo, or after its cleanup), with `is_uk` as the first feature:
 
@@ -722,8 +752,9 @@ Multiple R-squared:  0.1803,	Adjusted R-squared:  0.1801
 F-statistic:  1011 on 4 and 18397 DF,  p-value: < 2.2e-16
 ```
 
-So yes. The $b$ of `is_uk` is $-0.38$, and since the response is a log, a UK order is worth about $38\%$ less than an export order with the same number of products, on the same kind of day and in the same season. The significance survives adjusting for the dependence among rows.
+So yes. The $b$ of `is_uk` is -0.38, and since the response is a log, a UK order is worth about 38% less than an export order with the same number of products, on the same kind of day and in the same season. The significance survives adjusting for the dependence among rows.
 
+# Logistic Regression Introduction
 
 # Crash course in Slurm and scheduling jobs on a shared supercomputer
 
