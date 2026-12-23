@@ -246,7 +246,7 @@ Spark shows how one `GROUP BY` can run on many machines. A **cloud data warehous
 
 : Five warehouses you will hear about. All of them speak SQL with window functions, CTEs and joins.
 
-**What carries over from this course: almost all of it.** The SQL of Lectures 4 to 8 (grouping, window functions, `WITH`, joins, views) runs on every one of them, with small differences in dialect. Some have conveniences Postgres lacks, such as `QUALIFY`, which filters on a window function directly and saves the subquery of the de-duplication section in Lecture 7. The drivers of Lecture 8 carry over too: each warehouse has a Python connector and an R driver for `DBI`, and `dbplyr` and `ibis` can translate to their SQL. Tools like dbt (Lecture 6) are used mostly on warehouses: the stack of views from Lecture 7, raw to cleaned, is exactly what a dbt project builds there.
+**What carries over from this course: almost all of it.** The SQL of Lectures 4 to 8 (grouping, window functions, `WITH`, joins, views) runs on every one of them, with small differences in dialect. Some have conveniences Postgres lacks, such as `QUALIFY`, which filters on a window function directly and saves the subquery of the de-duplication section in Lecture 7. The drivers of Lecture 8 carry over too: each warehouse has a Python connector and an R driver for `DBI`, and `dbplyr` and `ibis` can translate to their SQL. Tools like dbt (Lecture 6, and the next section) are used mostly on warehouses: the stack of views from Lecture 9, from raw to clean to the final table, is exactly what a dbt project builds there.
 
 **What is different:**
 
@@ -255,6 +255,88 @@ Spark shows how one `GROUP BY` can run on many machines. A **cloud data warehous
 * **The data leaves your machine.** It lives in someone else's cloud, under their security, their region and their contract. That matters for the privacy section below.
 
 A typical company runs both kinds: Postgres (or another OLTP database) behind the app, and a copy of its data, together with everything else, loaded into the warehouse every night or streamed in continuously (over Kafka, below) for analysis. And note the scale at which a warehouse is needed. The 44-million-row `covid_big` file from Lecture 3 is still comfortable on one laptop. Warehouses earn their cost at billions of rows, or when hundreds of analysts query the same data.
+
+# Managing a stack of views: dbt
+
+::: {.callout-note}
+## Not covered on the exam
+This section is FYI only: it will not be tested. It is a "nice to have" if you go on to work with data in industry.
+:::
+
+In Lecture 9 we built a small pipeline of views for the online shop. The live tables `invoices`, `invoice_lines` and `products` each got a cleaning view, and `order_model` joined the three clean views into the final table for the regression:
+
+```text
+ invoices       -->  invoices_clean       --+
+ invoice_lines  -->  invoice_lines_clean  --+-->  order_model  -->  R / Python
+ products       -->  products_clean       --+
+```
+
+We typed the four `CREATE VIEW`s in the right order: `order_model` cannot be created before the views it reads from. That is fine for four views and one person. A company may have hundreds, written by dozens of people, and then practical questions appear: which view must be built first? Who changed this rule, and when? Is the key still unique after last night's load? **dbt** ("data build tool") answers them. It is a command-line program, and its core is open source (Apache 2.0). Like the previous section, this is a talk, not a demo.
+
+**The idea:** a dbt project is a git repository of `.sql` files. Each file is one **model** and holds one `SELECT`, without the `CREATE VIEW`. dbt adds that part, and sends the SQL to your database in the right order. Here is the first cleaning view of Lecture 9 as a dbt model:
+
+```sql
+-- models/invoices_clean.sql: the file name becomes the name of the view
+{{ config(materialized='view') }}
+
+SELECT * FROM {{ source('shop', 'invoices') }}
+  WHERE customer_id IS NOT NULL                -- we must know who ordered
+    AND invoice_no NOT LIKE 'C%'               -- a cancellation is not an order
+```
+
+Only the parts in double curly braces are new. `source('shop', 'invoices')` is a raw table that dbt did not make (you list these once, in a small YAML file). A model that reads from other models uses `ref` instead. In `models/order_model.sql` everything stays as in Lecture 9, except the three lines that name the clean views:
+
+```sql
+          FROM {{ ref('invoices_clean') }}      AS i
+          JOIN {{ ref('invoice_lines_clean') }} AS l ON l.invoice_no = i.invoice_no
+          JOIN {{ ref('products_clean') }}      AS p ON p.id = l.product_id
+```
+
+`ref('invoices_clean')` says "the model called `invoices_clean`". dbt replaces it with the real name of the view, and by reading all the `ref`s it learns which model depends on which: it draws the picture above by itself, and builds `order_model` last. Nobody has to write down the order.
+
+What dbt adds to plain views:
+
++--------------------+--------------------------------------------+-----------------------------------------------+
+| Feature            | What it does                               | What we did by hand                           |
++:===================+:===========================================+:==============================================+
+| **Build order**    | `dbt run` builds every model, each one     | typed the `CREATE VIEW`s in order             |
+|                    | after the models it `ref`s                 |                                               |
++--------------------+--------------------------------------------+-----------------------------------------------+
+| **Tests**          | `dbt test` runs a query for each rule and  | ran `SELECT count(*) FROM order_model` and    |
+|                    | fails if it returns any bad rows           | checked that it gave 18402                    |
++--------------------+--------------------------------------------+-----------------------------------------------+
+| **View or table**  | one word in `config` switches a model      | would rewrite `CREATE VIEW` as                |
+|                    | between a view, a stored table, and an     | `CREATE TABLE ... AS` and refresh it          |
+|                    | `incremental` table that only processes    | ourselves                                     |
+|                    | the new rows                               |                                               |
++--------------------+--------------------------------------------+-----------------------------------------------+
+| **Documentation**  | `dbt docs generate` makes a web site with  | drew the arrows ourselves                     |
+|                    | every model, its columns and a graph of    |                                               |
+|                    | what depends on what (the **lineage**)     |                                               |
++--------------------+--------------------------------------------+-----------------------------------------------+
+| **History**        | the models are text files, so git shows    | nothing: a database does not remember the     |
+|                    | who changed which rule and when            | old version of a view                         |
++--------------------+--------------------------------------------+-----------------------------------------------+
+
+: What dbt adds to a stack of views.
+
+A test is just a query that looks for bad rows. The unit of `order_model` is one order, so this one checks that no order appears twice. It passes when it returns nothing:
+
+```sql
+-- tests/one_row_per_order.sql
+SELECT invoice_no, count(*)
+  FROM {{ ref('order_model') }}
+  GROUP BY invoice_no
+  HAVING count(*) > 1
+```
+
+If somebody later adds a join that duplicates orders, this test fails before the regression quietly uses the wrong $n$.
+
+The most common rules (`unique`, `not_null`, a list of accepted values, a foreign key that must exist) come built in. You might ask why anyone tests for those when `PRIMARY KEY` and `REFERENCES` enforce them. A view cannot have constraints, and most cloud warehouses accept a `PRIMARY KEY` but do not enforce it, so there a test is the only check you get.
+
+**What dbt is not.** It does not load data: it starts once the raw tables are already in the database. It also does no computing of its own: every query runs inside the database, which is the "let the database do the work" rule of Lecture 8. You may hear this called **ELT** (extract, load, *then* transform), as opposed to the older **ETL**, where a separate program cleaned the data before it was loaded.
+
+**When is it worth it?** Not for a handful of views: one `.sql` file in git that creates them in order does the job. It starts to pay when several people share many models, or when a wrong number in a dashboard costs money. It works with Postgres, but you will mostly meet it on top of the warehouses of the previous section.
 
 # Where the other databases fit: a NoSQL and streaming landscape
 

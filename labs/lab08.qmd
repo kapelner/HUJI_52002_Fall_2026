@@ -16,11 +16,11 @@ execute:
 ::: {.callout-warning}
 ## Ground rules
 * Leave the "#TODO text [question text] text" line and start a new line underneath and write your answers on that new line
-* Write each SQL statement underneath its `#TODO` line, and below it paste the answer Postgres gave you (or, if it is long, the first few rows).
+* Write each SQL statement (or Python / R code) underneath its `#TODO` line, and below it paste the answer you got (or, if it is long, the first few rows).
 * Use only what we covered in Lectures 4 through 8.
 :::
 
-This lab continues Lab 7 on the same `retail` database. In Lab 7 you cleaned the online shop's transaction log in a pipeline of views and split it into four normalized tables: `customers`, `products`, `invoices` and `invoice_lines`. Splitting a table is only half of the job: every question about the data now needs the pieces put back together, and that is what **joins** do (Lectures 7 and 8).
+This lab continues Lab 7 on the same `retail` database. In Lab 7 you cleaned the online shop's transaction log in a pipeline of views and split it into four normalized tables: `customers`, `products`, `invoices` and `invoice_lines`. Splitting a table is only half of the job: every question about the data now needs the pieces put back together, and that is what **joins** do (Lectures 7 and 8). After practicing joins in `psql`, you will ask the database questions from Python or R, through drivers and query builders, and finish with a first look at modeling.
 
 # Part 0: Setup
 
@@ -36,6 +36,8 @@ This lab uses the data and the database of Lab 7, so work from the Lab 7 folder 
 cd $my_52002_repo/labs/07
 psql retail
 ```
+
+Enable helpful options in postgres:
 
 ```sql
 \timing on
@@ -65,20 +67,287 @@ Splitting must lose nothing. In this part you put the four tables back together 
 
 # Part 2: Joins
 
-In this part "net revenue" means the sum of `quantity * unit_price` of the rows whose stock code starts with a digit (`stock_code ~ '^[0-9]'`: `~` means "matches this pattern", and the pattern says "starts with a digit"). This keeps out POST, DOT, M and the other non-products, and cancellations count with a negative quantity, so they net out.
+In this part "net revenue" means the sum of `quantity * unit_price` of the rows whose stock code starts with a digit (`stock_code ~ '^[0-9]'`: `~` means "matches this pattern", and the pattern says "starts with a digit"). This keeps out POST, DOT, M and the other non-products, and cancellations count with a negative quantity, so they net out. For each task, the deliverable is one SQL query and its output. The first one practices writing the join yourself; for the other three you may query your view `invoice_detail`, which already did the joins.
 
 ```sql
-#TODO [all the lines of invoice '536365': stock_code, description, quantity and unit_price, using joins (you should get 7 rows, from 21730 GLASS STAR FROSTED T-LIGHT HOLDER 6 4.25 to 85123A WHITE HANGING HEART T-LIGHT HOLDER 6 2.55) <3pts>]
-#TODO [the 3 customers (with a customer_id) with the largest net revenue (you should get 14646 278778.02, 18102 259657.30, 17450 189575.53) <3pts>]
-#TODO [the 3 products (by description) with the most units sold (you should get POPCORN HOLDER 56427, WORLD WAR 2 GLIDERS ASSTD DESIGNS 53751, JUMBO BAG RED RETROSPOT 47260) <3pts>]
-#TODO [the 2 months with the largest net revenue, using date_trunc('month', invoice_date) (you should get 2011-11 1427121.25 and 2011-10 1061697.93) <3pts>]
+#TODO [write a query that lists every line of invoice '536365'. Join invoice_lines to products yourself (do not use invoice_detail). Output the columns stock_code, description, quantity and unit_price, ordered by stock_code (you should get 7 rows; the first is 21730, GLASS STAR FROSTED T-LIGHT HOLDER, 6, 4.250 and the last is 85123A, WHITE HANGING HEART T-LIGHT HOLDER, 6, 2.550) <3pts>]
+#TODO [write a query that finds the 3 customers with the largest net revenue, leaving out the rows with no customer_id. Output the columns customer_id and net_revenue, largest first (you should get 3 rows: 14646 with 278778.020, 18102 with 259657.300 and 17450 with 189575.530) <3pts>]
+#TODO [write a query that finds the 3 products with the most units sold, where units sold is the sum of quantity (so returns are subtracted). Group by description. Output the columns description and units_sold, largest first (you should get 3 rows: POPCORN HOLDER with 56427, WORLD WAR 2 GLIDERS ASSTD DESIGNS with 53751 and JUMBO BAG RED RETROSPOT with 47260) <3pts>]
+#TODO [write a query that finds the 2 months with the largest net revenue. Use date_trunc('month', invoice_date) to turn each date into its month. Output the columns month and net_revenue, largest first (you should get 2 rows: 2011-11-01 with 1427121.250 and 2011-10-01 with 1061697.930) <3pts>]
 ```
 
-#TODO [Both `customers` and `products` have a column `id`. Run `SELECT id FROM invoice_lines JOIN invoices ON invoices.invoice_no = invoice_lines.invoice_no JOIN customers ON customers.id = invoices.customer_id JOIN products ON products.id = invoice_lines.product_id LIMIT 1;`. What does Postgres say, and how do you fix it? <1pts>]
+Both `customers` and `products` have a column `id`, so once both are in a join you must say which one you mean otherwise it blows up:
 
-# Part 3: Foreign keys and indexes (MASTERS ONLY)
+```sql
+SELECT id
+  FROM invoice_lines
+  JOIN invoices  ON invoices.invoice_no = invoice_lines.invoice_no
+  JOIN customers ON customers.id = invoices.customer_id
+  JOIN products  ON products.id = invoice_lines.product_id
+  LIMIT 1;
+-- ERROR:  column reference "id" is ambiguous
+#TODO [Fix the above query <1pt>]
+```
 
-**This entire part is optional for undergraduates but required for MASTERS students.**
+
+# Part 3: Who disappears? `INNER JOIN` vs. `LEFT JOIN`
+
+```sql
+#TODO [count the rows of invoices (25900), and then the rows of invoices joined to customers with an INNER JOIN (you should get 22190) <2pts>]
+```
+
+#TODO [Which 3710 invoices disappeared, and why? They carry 1505442.78 of the 9770919.71 total net revenue. What would a manager who looks only at the joined result wrongly conclude? <2pts>]
+
+Now a question about the customers: who bought (or returned) something in December 2011, i.e. has an invoice with `invoice_date >= '2011-12-01'`?
+
+```sql
+#TODO [count the rows of customers LEFT JOIN invoices with the date condition inside the ON (you should get 4607) <2pts>]
+#TODO [the same query with the date condition moved to a WHERE (you should get 921) <1pts>]
+#TODO [Find the number of customers with no invoice at all in December 2011: keep only the rows of the first query that found no partner (you should get 3686) <2pts>]
+```
+
+#TODO [Explain the difference between 4607 and 921, using the steps in which ON and WHERE are processed. Which kind of join did the WHERE turn your LEFT JOIN into? <2pts>]
+
+```sql
+#TODO [Write a query that finds for EVERY customer, the number of invoices in December 2011, including the customers with 0. Show customers 12346, 12347 and 12348 (you should get 0, 1 and 0) <3pts>]
+```
+
+#TODO [Why does count(*) give the wrong answer (1, 1 and 1) for these three customers, and what must you count instead? <1pts>]
+
+Run these two queries:
+
+```sql
+SELECT *
+  FROM customers AS c
+  LEFT JOIN invoices AS i ON i.customer_id = c.id AND i.invoice_date >= '2011-12-01'
+  ORDER BY c.id, i.invoice_no
+  LIMIT 5;
+
+SELECT *
+  FROM invoices AS i
+  RIGHT JOIN customers AS c ON i.customer_id = c.id AND i.invoice_date >= '2011-12-01'
+  ORDER BY c.id, i.invoice_no
+  LIMIT 5;
+```
+
+#TODO [These two queries give the same data, but what is the exact difference between their outputs? <2pts>]
+
+# Part 4: A self-join
+
+Create a view with the net revenue of each day:
+
+```sql
+CREATE VIEW daily_revenue AS
+  SELECT invoice_date::date AS day, sum(line_total) AS revenue
+    FROM invoice_detail
+    WHERE stock_code ~ '^[0-9]'
+    GROUP BY invoice_date::date;                  -- 305 rows
+```
+
+```sql
+#TODO [with a self-join of daily_revenue, show each day, its revenue, the revenue of the calendar day before, and the difference between the two. Keep ALL the days, order by day and show the first 5 (the row of 2010-12-02 should be 46055.320, 57144.600 and -11089.280) <4pts>]
+#TODO [count the days that have a partner (you should get 249 of the 305) <1pts>]
+#TODO [show the first 5 days again, now with lag(revenue) OVER (ORDER BY day) in place of the self-join <2pts>]
+```
+
+#TODO [The two queries disagree on 2010-12-05. Which query would you give to a manager who asks "how did we do compared with the previous *working* day"? <3pts>]
+
+# Part 5: Clean first, then join
+
+In Lab 7 you made the view `product_description` so that each stock code has exactly ONE description. Let's see what happens without that step. The derived table below has one row for every *different* description of a stock code:
+
+```sql
+SELECT count(*), sum(l.quantity * l.unit_price)
+  FROM invoice_lines AS l
+  JOIN products AS p ON p.id = l.product_id
+  JOIN (SELECT DISTINCT stock_code, description FROM retail_uniq_key_clean) AS d ON d.stock_code = p.stock_code;
+```
+
+```sql
+#TODO [run the query above and paste the result. Then show the rows that the derived table has for stock_code '85123A' (you should get 4) <2pts>]
+```
+
+#TODO [Compare the count and the revenue with Part 1. What went wrong, and why did Postgres not give an error? How many times was each line of product 85123A counted? <2pts>]
+
+#TODO [You cleaned the retail data with SQL views in Lab 7. You could have pulled `retail_raw` into R or Python and cleaned it there instead. Give three reasons why cleaning in SQL is often preferred, and name one kind of cleaning that R or Python does better. <3pts>]
+
+# Part 6: Embedded SQL in Python or R
+
+Leave `psql` with `\q`. From here on your programs talk to the database through a database adapter.
+
+**Answer each coding question in Python OR in R, not in both.** Each one is followed by a Python chunk and an R chunk: write your code under the `#TODO` of one of them, leave the other as it is, and paste the output below the chunk you filled in. You may use one language for the whole part or switch between questions. In Python use `psycopg` (in your `bigdata` environment), and in R use `DBI` with `RPostgres`.
+
+Connect to the `retail` database. Write a query that finds the 3 countries with the largest `sum(line_total)` in `invoice_detail`, run it from your program and print the result as a data frame with the columns `country` and `revenue` (you should get 3 rows: United Kingdom with 8167128.184, Netherlands with 284661.540 and EIRE with 262993.380; R may print fewer decimals).
+
+```{python}
+#TODO [your answer in Python. Do only ONE of the two chunks: this one or the R chunk below <3pts>]
+
+```
+
+```{r}
+#TODO [your answer in R. Do only ONE of the two chunks: this one or the Python chunk above <3pts>]
+
+```
+
+Write a function `top_products(conn, country)` that returns the 3 products (by `description`) with the most units sold in that country. Pass the country to the query as a parameter (`%s` in Python, `$1` in R); do not paste it into the SQL text. Show the output for "France" (you should get RABBIT NIGHT LIGHT 4023, MINI PAINT SET VINTAGE 2196 and RED TOADSTOOL LED NIGHT LIGHT 1314) and for "Germany" (you should get ROUND SNACK BOXES SET OF4 WOODLAND 1206, ASSORTED COLOURS SILK FAN 1164 and POSTAGE 1104).
+
+```{python}
+#TODO [your answer in Python. Do only ONE of the two chunks: this one or the R chunk below <4pts>]
+
+```
+
+```{r}
+#TODO [your answer in R. Do only ONE of the two chunks: this one or the Python chunk above <4pts>]
+
+```
+
+Now play the attacker, harmlessly. Someone types this "country" into your web form: `France' OR '1'='1`. In both languages you can store it with `country = "France' OR '1'='1"`.
+
+Count the rows of `invoices` for this country in two ways: (1) with the country pasted into the SQL text, using an f-string in Python or `paste0` in R (you should get 25900), and (2) with the country passed as a parameter (you should get 0).
+
+```{python}
+#TODO [your answer in Python. Do only ONE of the two chunks: this one or the R chunk below <2pts>]
+
+```
+
+```{r}
+#TODO [your answer in R. Do only ONE of the two chunks: this one or the Python chunk above <2pts>]
+
+```
+
+**This remainder of Part 6 is optional for undergraduates but required for MASTERS students.**
+
+#TODO [MASTERS ONLY: Write out the full SQL text that version (1) sent to Postgres. Why does it match every invoice? Why does version (2) match none? <2pts>]
+
+Next, who should do the computing? If a data frame `df` holds all the rows of `invoice_detail`, this line adds up the revenue of each country in memory:
+
+```{python}
+df.groupby("country")["line_total"].sum()
+```
+
+```{r}
+tapply(df$line_total, df$country, sum)
+```
+
+**MASTERS ONLY:** Compute the revenue of every country in two ways and print how many seconds each one takes (`time.time()` in Python, `system.time()` in R): (1) bring all of `invoice_detail` into a data frame with `SELECT *`, then use the line above; (2) let Postgres do the `GROUP BY` and bring back only the answer. Then close the connection (version (1) takes a few seconds and version (2) well under one).
+
+```{python}
+#TODO [MASTERS ONLY: your answer in Python. Do only ONE of the two chunks: this one or the R chunk below <3pts>]
+
+```
+
+```{r}
+#TODO [MASTERS ONLY: your answer in R. Do only ONE of the two chunks: this one or the Python chunk above <3pts>]
+
+```
+
+#TODO [MASTERS ONLY: How many rows travelled from Postgres to your program in each version? Which version still works if the table is 1000 times larger, and why? <2pts>]
+
+# Part 7: Query builders
+
+Now ask the first question of Part 6 (the 3 countries with the largest revenue) without writing any SQL.
+
+**Again, answer in Python OR in R, not in both:** in one of the two chunks, complete the line that defines `q` (the rest is given), leave the other chunk as it is, and paste the output below the chunk you filled in.
+
+```{python}
+import ibis
+con = ibis.postgres.connect(database="retail")
+invoice_detail = con.table("invoice_detail")
+#TODO [do only ONE of the two chunks: this one (Python) or the R chunk below. Build the query with ibis methods, starting from invoice_detail, and store it in the variable q (you should get the same 3 countries as in Part 6) <3pts>]
+q = 
+
+print(ibis.to_sql(q))          # the SQL that ibis wrote
+print(q.to_pandas())           # the answer
+con.disconnect()
+```
+
+```{r}
+library(DBI)
+library(dplyr)
+con <- dbConnect(RPostgres::Postgres(), dbname = "retail")
+invoice_detail <- tbl(con, "invoice_detail")
+#TODO [do only ONE of the two chunks: this one (R) or the Python chunk above. Build the query with dplyr verbs, starting from invoice_detail, and store it in the variable q (you should get the same 3 countries as in Part 6) <3pts>]
+q <- 
+
+show_query(q)                  # the SQL that dbplyr wrote
+collect(q)                     # the answer
+dbDisconnect(con)
+```
+
+#TODO [Compare the SQL that your query builder wrote with the SQL you wrote yourself in Part 6. At which line of your code did Postgres actually compute something? <2pts>]
+
+#TODO [psycopg, RPostgres, dbplyr, ibis and psql: what do all five send to Postgres in the end? Name one situation where you would rather write the SQL yourself, and one where you would rather use a query builder. <2pts>]
+
+#TODO [Postgres is a large program that runs as a server. Name three things it gives you that a folder of CSV files and shell pipelines does not. Then describe one situation where a lightweight database such as DuckDB would be enough, and one where you would still need Postgres. Note: DuckDB will not be covered on the exam but I'm asking it here just so you know of its existence.<3pts>]
+
+# Part 8: Data frames
+
+Once a query's answer is in Python or R, it lives in a data frame. See the unit "Different Data Frames in R and Python" in Lecture 8.
+
+#TODO [What is the standard data frame class/package in Python? <1pts>]
+
+#TODO [What is the standard data frame class/package in R? <1pts>]
+
+#TODO [What is the preferred data frame class/package for high performance in Python? <1pts>]
+
+#TODO [What is the preferred data frame class/package for high performance in R? <1pts>]
+
+# Part 9: Models
+
+No code here: answer in English (and a little arithmetic). The shop's database is now clean, normalized and connected to R and Python, so we can start to think about modeling.
+
+## Prediction or inference?
+
+#TODO [The shop's owner asks two questions: (a) "How much will each customer spend next month?" and (b) "Do customers outside the UK cancel more than UK customers of a similar size?" For each one, say if it is prediction or inference, what one row (the unit) is, what the response $y$ is, and give two $x$'s that you could compute from your tables. <4pts>]
+
+## The linear model
+
+Let's take question (a) and make it concrete with data the shop already has. The unit is a customer, and we use October 2011 to explain November 2011:
+
+* $y$: the customer's net revenue in November 2011, in pounds
+* $x_1$: the customer's number of invoices in October 2011 (without cancellations)
+* $x_2$: 1 if the customer is in the UK, 0 otherwise
+
+I pulled one row for each of the $n = 4322$ customers seen before December 2011 out of your `retail` database and fitted a linear model in R with ordinary least squares:
+
+$$
+y = g(x_1, x_2) + e = 146.10 + 498.92 \, x_1 - 119.68 \, x_2 + e
+$$
+
+#TODO [Write down the functional form $h(x_1, x_2)$ that I assumed, using $\beta$'s, and then the full equation for $y$ with its error term. How many $\beta$'s are there, and which number above is the estimate of each one? <2pts>]
+
+#TODO [$f$, $h$ and $g$ are three different functions. For each one say in one sentence what it is in this example, and whether it is known to us, chosen by us or computed from the data. <3pts>]
+
+#TODO [Interpret 498.92 and -119.68 in words, with their units. For each, which two groups of customers are being compared, and what is held the same? <3pts>]
+
+#TODO [The owner reads 498.92 and says: "So if I talk every customer into placing one more order this month, each will spend about 500 pounds more next month." What is wrong with this conclusion? What would the shop have to do to find out if it is true? <2pts>]
+
+Here are two customers from the data, one in the UK and one outside it:
+
+| `customer_id` | $x_1$ | $x_2$ |      $y$ |
+|--------------:|------:|------:|---------:|
+|         13004 |     2 |     1 |  1046.91 |
+|         14646 |    11 |     0 | 25225.41 |
+
+#TODO [For each of the two customers compute the model's prediction $g(x_1, x_2)$ and the residual $e$ (you should get residuals of about 22.65 and 19591.19) <2pts>]
+
+## Where do the errors come from?
+
+#TODO [For question (a), write $y = f(x_1, \ldots, x_p) + \delta$ and name two real things that would end up in $\delta$. Then name the other two sources of error in the residuals of a fitted $g$. Which of the three gets smaller if you just collect more rows of the same columns? <3pts>]
+
+#TODO [The three kinds of error are written $\delta$, $\varepsilon$ and $e$. Say which sources of error each one contains, and put them in order from smallest magnitude to largest magnitude in expectation (for new customers that were not used in the fit). <2pts>]
+
+#TODO [Customer 14646 is one of the shop's largest wholesale customers, and the model is off by almost 20,000 pounds. Suggest one change to $h$ that keeps the same two $x$'s and might reduce the misspecification error, and one new $x$ from your tables that might reduce the error due to ignorance. <2pts>]
+
+#TODO [Suppose we fit the same $h$ again, using September to explain October. Would the $\beta$'s be the same numbers as before? Would the $b$'s? (Assume that customers behave the same way all year.) Which of the "usual suspects" of inference tells you how much the $b$'s could move? <2pts>]
+
+#TODO [If you generated a $g$ using an inferential method (such as OLS), can you predict with it? Yes/no <1pts>]
+
+#TODO [Why could this be a bad idea if prediction is your goal? Justify your answer. <2pts>]
+
+# Part 10: Foreign keys and indexes (MASTERS ONLY)
+
+**This entire part is optional for undergraduates but required for MASTERS students.** Go back to `psql retail` for it.
 
 The lecture said that `REFERENCES` does **not** build an index, and that following a foreign key to the row it points to uses the *other* table's primary key index, but "hopping the other way" needs an index that you build yourself. Let's see both directions.
 
@@ -94,6 +363,7 @@ The lecture said that `REFERENCES` does **not** build an index, and that followi
 
 Before you push, check that:
 
-* every `#TODO` has a line afterwards that is filled in with your SQL, the real output, or a written English answer to the question in your own words;
+* every `#TODO` has a line afterwards that is filled in with your SQL, the real output, or a written English answer to the question in your own words (in Parts 6 and 7, only the Python or the R chunk of each question);
+* the database `retail` still has your four tables and your views, now also `invoice_detail` and `daily_revenue`;
 * `retail.csv` is still **not** in your repository (`git status` should not mention it);
 * the file renders: `quarto render lab08.qmd` produces an HTML page with no errors (nothing in this lab is executed during rendering).

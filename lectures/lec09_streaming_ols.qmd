@@ -139,7 +139,7 @@ Why do we need to derive features?
 
 1. For both inference and prediction: **The information may sit in other rows** For example, "yesterday's count" for unit $i$ is in a different row (in a sorted table it's in the $i-1$ row). So you need to bring that value into the $i$ row so the model sees it.
 2. For inference: **it makes the $\beta$'s answer the question we care about.**  "per additional case per 100,000 people" must have the column "cases/person". You usually don't do goose chases here, you know what you want to study and you derive just those features.
-3. For prediction: intelligent transformations can reduce both ignorance and misspecification error. Maybe using a ratio per person, per day, etc can reduce misspecification error. Instead of using a datestamp, you can derive a "is a weekend?" binary variable or "is anational holiday?" binary variable and that can reduce ignorance error. Really good $g$-fitting prediction algorithms likely can figure out the simple raw data transformations automatically, so you have to work harder here to beat defaults. Choosing good features takes knowledge of the subject, and it often improves a model more than switching to a fancier algorithm does.
+3. For prediction: intelligent transformations can reduce both ignorance and misspecification error. Maybe using a ratio per person, per day, etc can reduce misspecification error. Instead of using a datestamp, you can derive a "is a weekend?" binary variable or "is a national holiday?" binary variable and that can reduce ignorance error. Really good $g$-fitting prediction algorithms likely can figure out the simple raw data transformations automatically, so you have to work harder here to beat defaults. Choosing good features takes knowledge of the subject, and it often improves a model more than switching to a fancier algorithm does.
 
 
 ### Note: models need numbers for features and response
@@ -255,8 +255,8 @@ Let's demo the pipeline for every invoice of two real customers, 16692 (UK) and 
  | 545645            1831       9.950         1 |              | 1526  22652      |
  | C545892           3845      17.550        -1 | <- return    | 1528  22654      |
  | C548731           1226       2.550      -624 | <- return    | 1831  22968      |
- | 544809             682       8.500         1 |              | 3845  M          | <- manual sales corrections
- | 547941             682       7.450       150 |              | 3847  POST       | <- postage charges 
+ | 544809             682       8.500         1 |   manual ->  | 3845  M          |
+ | 547941             682       7.450       150 |  postage ->  | 3847  POST       |
  | 547941            3847     150.000         1 |              +------------------+
  | 536414            1056       0.000        56 | <- price 0
  +----------------------------------------------+
@@ -278,17 +278,17 @@ Let's demo the pipeline for every invoice of two real customers, 16692 (UK) and 
  | 547941        2011-03-28        16692  United Kingdom |
  +-------------------------------------------------------+
 
- +----------------------------------------------+                 +------------------+
- | invoice_lines_clean                          |                 | products_clean   |
- +----------------------------------------------+                 +------------------+
- | invoice_no  product_id  unit_price  quantity |                 |   id  stock_code |
- | 537899            1226       2.550      1488 |                 |  682  21621      |
- | 545645            1526       1.650         1 |                 | 1056  22139      |
- | 545645            1528       5.950         1 |                 | 1226  22328      |
- | 545645            1831       9.950         1 |                 | 1526  22652      |
- | 544809             682       8.500         1 |                 | 1528  22654      |
- | 547941             682       7.450       150 |                 | 1831  22968      |
- | 547941            3847     150.000         1 |                 +------------------+
+ +----------------------------------------------+              +------------------+
+ | invoice_lines_clean                          |              | products_clean   |
+ +----------------------------------------------+              +------------------+
+ | invoice_no  product_id  unit_price  quantity |              |   id  stock_code |
+ | 537899            1226       2.550      1488 |              |  682  21621      |
+ | 545645            1526       1.650         1 |              | 1056  22139      |
+ | 545645            1528       5.950         1 |              | 1226  22328      |
+ | 545645            1831       9.950         1 |              | 1526  22652      |
+ | 544809             682       8.500         1 |              | 1528  22654      |
+ | 547941             682       7.450       150 |              | 1831  22968      |
+ | 547941            3847     150.000         1 |              +------------------+
  +----------------------------------------------+
 
                                   |
@@ -342,15 +342,16 @@ CREATE VIEW invoice_lines_clean AS
 
 CREATE VIEW products_clean AS
   SELECT * FROM products
-    WHERE stock_code ~ '^[0-9]{5}[A-Z]{0,2}$';   -- no postage, fees or manual entries
+    WHERE stock_code ~ '^[0-9]{5}[A-Z]{0,2}$'; -- no postage, fees or manual entries
 
 CREATE VIEW order_model AS
   SELECT invoice_no,
-         (country = 'United Kingdom')::integer                      AS is_uk,
+         (country = 'United Kingdom')::integer                AS is_uk,
          n_products,
-         (extract(isodow FROM invoice_date) = 7)::integer           AS is_sunday,  -- isodow: Monday is 1, Sunday is 7
-         (extract(month FROM invoice_date) >= 10)::integer          AS is_q4,
-         ln(order_value)                                            AS log_order_value
+         -- isodow: Monday is 1, Sunday is 7
+         (extract(isodow FROM invoice_date) = 7)::integer     AS is_sunday,
+         (extract(month FROM invoice_date) >= 10)::integer    AS is_q4,
+         ln(order_value)                                      AS log_order_value
     FROM (
       SELECT i.invoice_no, i.customer_id, i.invoice_date, i.country,
             count(DISTINCT l.product_id)   AS n_products,       -- one row per order
@@ -361,7 +362,7 @@ CREATE VIEW order_model AS
           GROUP BY i.invoice_no, i.customer_id, i.invoice_date, i.country
         ) AS o;
 
-SELECT count(*) FROM order_model;                -- 18402: n orders, each with x_1, ..., x_4 and y
+SELECT count(*) FROM order_model;  -- 18402: n orders, each with x_1, ..., x_4 and y
 ```
 
 The derived table `o` joins the three clean views and creates the unit (each order). Its `GROUP BY` gives the two columns that need all the lines of an order: `count(DISTINCT l.product_id)` is the number of different products (an order can have two lines of one product, at two prices) and the `sum` is the order's value. The outer query then computes the features that need only the order's own row.
@@ -501,7 +502,8 @@ The grid goes up to n = 80,000 rows and p = 1,600 columns, always with n ≥ 6p 
 
 ```{r}
 set.seed(52002)
-X_all <- matrix(runif(80000 * 1600), nrow = 80000)   # the biggest X we need, generated once (runif is faster than rnorm)
+# the biggest X we need, generated once (runif is faster than rnorm)
+X_all <- matrix(runif(80000 * 1600), nrow = 80000)
 y_all <- runif(80000)
 
 ols_seconds <- function(n, p, reps = 3) {
@@ -512,7 +514,7 @@ ols_seconds <- function(n, p, reps = 3) {
     Xty <- crossprod(X, y)
     b   <- solve(XtX, Xty)
   })[["elapsed"]])
-  median(times)                     # the median of a few runs is less noisy than one run
+  median(times)                     # median of a few runs: less noisy than one run
 }
 
 sims <- expand.grid(
@@ -647,7 +649,8 @@ SELECT (SELECT count(*) FROM customers)     AS customers,
 **Terminal 1: the shop.** A Python script plays the website. Each new order is a copy of a random real order (the same country, products, prices and quantities) with a new invoice number `S000001`, `S000002`, ... and the current time, and one order in ten comes from a brand-new customer. So three of the normalized tables grow, `customers`, `invoices` and `invoice_lines`, at about 10 rows per second:
 
 ```bash
-python3 $HOME/workspace/HUJI_52002_Fall_2026/lectures/scripts/lec09/add_orders.py     # needs psycopg; runs until you press Ctrl-C
+cd $HOME/workspace/HUJI_52002_Fall_2026/lectures/scripts/lec09
+python3 add_orders.py     # needs psycopg; runs until you press Ctrl-C
 # copying from 5832 real orders, about 10 rows per second (Ctrl-C to stop)
 # 02:33:37  S000001: 1 invoice + 2 lines   (3 rows so far)
 # 02:33:37  S000002: 1 invoice + 7 lines   (11 rows so far)
@@ -665,7 +668,8 @@ Nothing was done to `order_model` or to the clean views. They are views on the r
 Both run inside one transaction, so both see exactly the same rows even though new orders keep arriving in the meantime. The first run has no saved sums, so its streaming part has to read every row too:
 
 ```bash
-Rscript $HOME/workspace/HUJI_52002_Fall_2026/lectures/scripts/lec09/ols_batch_vs_stream.R
+cd $HOME/workspace/HUJI_52002_Fall_2026/lectures/scripts/lec09
+Rscript ols_batch_vs_stream.R
 ```
 
 ```text
@@ -700,9 +704,10 @@ the two b's are the same: TRUE
 When you are done, stop the Python script with Ctrl-C and delete the synthetic rows again, so that the tables are back to what Lab 8 expects:
 
 ```bash
-python3 $HOME/workspace/HUJI_52002_Fall_2026/lectures/scripts/lec09/add_orders.py --cleanup
+cd $HOME/workspace/HUJI_52002_Fall_2026/lectures/scripts/lec09
+python3 add_orders.py --cleanup
 # deleted 10 customers, 117 invoices and 437 invoice_lines
-Rscript $HOME/workspace/HUJI_52002_Fall_2026/lectures/scripts/lec09/ols_batch_vs_stream.R --reset     # forget the saved sums too
+Rscript ols_batch_vs_stream.R --reset     # forget the saved sums too
 ```
 
 
@@ -756,347 +761,152 @@ So yes. The $b$ of `is_uk` is -0.38, and since the response is a log, a UK order
 
 # Logistic Regression Introduction
 
-# Crash course in Slurm and scheduling jobs on a shared supercomputer
 
-This topic will not be tested. But you will need to know something about this topic to do your lab assignment.
+So far the response was a number that could, at least in principle, be any real number: $y \in \mathbb{R}$. Many of the most common responses are not like that. They are a yes or a no: did the customer cancel the order, did the patient survive, did the user click, is the email spam. We code "no" as 0 and "yes" as 1, so the **response space** is now
 
-In Lecture 4 we saw that `moriah-gw` is only the **login node**, the compute which serves as a small vestibule opening into the grand hall. And the login node caps you at 30% of one core. The real work happens in the grand hall, the **compute nodes**, which you never `ssh` into directly. Instead you ask the **scheduler** for resources and it gives you a piece of the grand hall letting you run your work there when the space if available. 
+$$
+y \in \{0, 1\} \quad \text{instead of} \quad y \in \mathbb{R}.
+$$
 
-On Moriah the scheduler is **Slurm**, and so is it on most university and national clusters in the world. **Slurm** ("Simple Linux Utility for Resource Management") is free, open-source software that manages a cluster's shared compute nodes. Its code is on GitHub at <https://github.com/SchedMD/slurm>, under the **GPL v2** ("version 2 or any later version"), the same copyleft license as the Linux kernel and `git` (Lecture 2). 
+What happens to our setup $y = f(x_1, \ldots, x_p) + \delta$? Suppose we insist that $f$ gives a legal response, so that $f(x_1, \ldots, x_p) \in \{0, 1\}$ as well. Then the error $\delta = y - f(x_1, \ldots, x_p)$ can take only three values:
 
-Slurm keeps a **queue** of the jobs everyone has submitted, decides which job runs on which node and when, gives each job the cores, memory and time it asked for and no more, and stops the job when its time runs out. The idea is that of a restaurant with a waiting list. You tell the host how many seats you need (cores), how much table space (memory), and how long you'll stay (time). The host puts you in the queue and seats you when a table that big opens up. You don't pick the table. If you overstay your time, you are thrown out.
+$$
+\delta \in \{-1, 0, 1\}
+$$
+It is more useful to model the *probability* that the response is 1:
 
-A few words:
+$$
+f_\mu(x_1, \ldots, x_p) := P(Y = 1 \,|\, x_1, \ldots, x_p) \in (0, 1)
+$$
 
-* A **job** is one request for resources plus the commands to run with them. Every job gets a number, the **job ID**.
-* A **node** is one computer in the cluster. A job runs on one (or more) nodes.
-* A **partition** is a named group of nodes with its own limits (e.g. a short queue, a GPU queue). If you don't name one, you get the default.
-* The **queue** is the list of all jobs that are waiting or running.
+and then assume the responses are independent draws, each a coin flip with its own probability of landing on 1:
 
-We will use three commands:
+$$
+Y_i \overset{ind}{\sim} \text{Bernoulli}\big(f_\mu(x_{i1}, \ldots, x_{ip})\big), \qquad i = 1, \ldots, n.
+$$
 
-* `sbatch`: submit a script to run *later*, in the background. You get your prompt back immediately. This is how you run real work.
-* `srun`: run a command on a compute node *now* and wait for it, with its output in your terminal. Good for quick tests and interactive sessions.
-* `squeue`: look at the queue to see your jobs and their state.
+A few things to notice:
 
-And one more to clean up: `scancel` kills a job.
+* **Why the $\mu$?** The mean of a Bernoulli is its probability, so $f_\mu$ is the *mean* response at these $x$'s: the proportion of 1's among all rows that share them. (We write a capital $Y_i$ because it is now a random variable; the $y_i$ in our table is the value it happened to take.)
+* **$f_\mu$ is not in the response space.** No single order is "30% cancelled". The response is still 0 or 1, but $f_\mu = 0.3$ describes it far better than a flat "no".
+* **Where did $\delta$ go?** There is still an error, but it is now $\delta_\mu := y - f_\mu(x_1, \ldots, x_p)$, the difference between the 0 or 1 we observed and the probability. It is not the same as the $\delta \in \{-1, 0, 1\}$ above, which was measured from an $f$ in $\{0, 1\}$. At given $x$'s, $\delta_\mu$ can take only two values: $1 - f_\mu$ when $y = 1$ (which happens with probability $f_\mu$) and $-f_\mu$ when $y = 0$ (with probability $1 - f_\mu$). It is still the error due to ignorance: two rows with exactly the same $x$'s can still have different $y$'s, because we do not know everything that drives $y$. This means that if we knew *all* the causal drivers of $y$ and had them as $x$'s, the response would not be a Bernoulli anymore: it would be degenerate, i.e. exactly 0 or exactly 1 at every setting of the $x$'s, and $\delta_\mu = \delta = 0$ always. The coin flip is not in the world; it is in what we do not know. This is also why the interval is open, $(0, 1)$ and not $[0, 1]$: we are never that well informed.
+* **Independence is an assumption.** It says that once we know a row's $x$'s, the other rows' responses tell us nothing more about this one. As with the orders of the same customer in the demo above, it can fail.
 
-## Look around first
+## The probability of the data
 
-```bash
-ssh moriah
-hostname
-sinfo -s #gives detailed information about the cluster
-```
 
-The output of `sinfo` will be something like this:
+How probable is it to see exactly the responses we saw, at these $x$'s? Let's assume that all $n$ observations in the data 
+$$\{\langle \mathbf{x}_1, y_1 \rangle, \langle \mathbf{x}_2, y_2 \rangle, \ldots, \langle \mathbf{x}_n, y_n \rangle\}$$ 
 
-```
-PARTITION  AVAIL  TIMELIMIT   NODES(A/I/O/T) NODELIST
-catfish-k     up 7-00:00:00          5/0/0/5 catfish-[01-05]
-catfish       up 7-00:00:00          5/0/0/5 catfish-[01-05]
-salmon-k      up 7-00:00:00         9/0/1/10 salmon-[01-10]
-salmon        up 7-00:00:00         9/0/1/10 salmon-[01-10]
-goldfish-k    up 7-00:00:00          1/0/0/1 goldfish-01
-goldfish      up 7-00:00:00          1/0/0/1 goldfish-01
-dogfish-k     up 7-00:00:00          0/0/2/2 dogfish-[01-02]
-dogfish       up 7-00:00:00          0/0/2/2 dogfish-[01-02]
-glacier-k     up 7-00:00:00        37/0/1/38 glacier-[01-38]
-glacier*      up 7-00:00:00        37/0/1/38 glacier-[01-38]
-```
-
-Let's explain these columns
-
-* PARTITION is a named queue with its own rules, pointing at a set of nodes. The rules cover things like the maximum time, who may submit, priority, and whether jobs can be preempted. Because it's a rule set and not the hardware itself, two partitions can point at the same machines:
-- salmon and salmon-k are the same 10 physical machines with two different sets of rules.
-- glacier and glacier-k are both the same 38 machines.
-* AVAIL whether the queue is available (up = yes, down = no, drain = no, inact = no)
-* TIMELIMIT is the timelimit e.g. 7-00:00:00 denoted 7 days, 0 hours, the longest time a job may ask for in this partition using the "--time" specificiation
-* NODES(A/I/O/T) is the availability status about the machines in the queue e.g. 37/0/1/38.
-  - Allocated: 37 nodes are running at least one job.
-  - Idle: 0 nodes are completely unused.
-  - Other: 1 node is unavailable, usually down, drained for maintenance, or failed.
-  - Total: 38 nodes.
-* NODELIST is the names of the actual machines e.g. glacier-01 through glacier-38.
-
-```bash
-squeue | head -n 5      # info for the first five jobs running on moriah
-squeue | wc -l          # how many jobs are in the whole queue right now
-squeue -u $USER         # just mine (none yet)
-```
-
-`squeue` columns are mostly self explanatory: `JOBID`, `PARTITION`, `NAME` (the name the user gave to their job), `USER` (name of the user), `ST` (current state of the job), `TIME` (how long it has been running), `NODES` and `NODELIST(REASON)`. The states you will see the most are `PD` (pending, waiting in line) and `R` (running). When a job is pending, the last column says the reason why, e.g. `(Resources)` means it is waiting for a free spot and `(Priority)` means others are ahead of you.
-
-## `srun`: execute one bash command on a compute node right now
+are independently realized. First a quick review from your probability course. If $V \sim \text{Bernoulli}(\theta)$, then its probability mass function is
 
-```bash
-srun hostname                          # not moriah-gw! A compute node ran it
-```
-
-You'll see something like:
-
-```
-srun: job 46637257 queued and waiting for resources
-srun: job 46637257 has been allocated resources
-glacier-14
-```
-
-That job "46637257" is the job_id given to our command. The "glacier-14" is the output of `hostname`. This means we successfully queued our first supercomputer job and all it did was tell use which computer it got allocated to.
-
-We can ask for any number of cores and memory we wish. Let's check it actually gives us what we request: 
+$$
+P(V = v) = \theta^{v} (1 - \theta)^{1 - v} \quad \text{for } v \in \{0, 1\},
+$$
 
-```bash
-srun --cpus-per-task=4 nproc           # 4: you get the number of cores you asked for
-srun --cpus-per-task=8 nproc           # 8: you get the number of cores you asked for
-srun --mem=2G --time=00:05:00 bash -c 'numfmt --to=iec < /sys/fs/cgroup/memory$(grep :memory: /proc/self/cgroup | cut -d: -f3 | sed "s|/step.*||")/memory.limit_in_bytes'  #2.0GB: you get the amount of memory you asked for
-srun --mem=7G --time=00:05:00 bash -c 'numfmt --to=iec < /sys/fs/cgroup/memory$(grep :memory: /proc/self/cgroup | cut -d: -f3 | sed "s|/step.*||")/memory.limit_in_bytes'  #7.0GB: you get the amount of memory you asked for
-```
+which is just a compact way of writing "$\theta$ if $v = 1$ and $1 - \theta$ if $v = 0$": the exponent switches on one of the two factors and turns the other into 1. Then the probability of the data is (conditional on the $\mathbf{x}_i$'s)
 
-Let's redo the experiment testing how long it takes to add the numbers 1 + 2 + ... + 10,000,000 together on both the gateway node and the compute cluster
+$$
+\begin{aligned}
+P(\{\langle \mathbf{x}_1, y_1 \rangle, \langle \mathbf{x}_2, y_2 \rangle, \ldots, \langle \mathbf{x}_n, y_n \rangle\})
+              &= \prod_{i=1}^{n} P(Y_i = y_i \mid \mathbf{x}_i) \\
+              &= \prod_{i=1}^{n} f_\mu(\mathbf{x}_i)^{y_i} \big(1 - f_\mu(\mathbf{x}_i)\big)^{1 - y_i}
+\end{aligned}
+$$
 
-```bash
-time python3 -c "sum(range(10**7))"         # on the login node, metered to 30% of a core
-srun bash -c 'time python3 -c "sum(range(10**7))"'    # on a compute node, a full core
-```
-
-The real time for gateway is ~3s and on compute it's ~0.2s.
-
-To get an interactive shell on a compute node (to poke around, test code, etc.) ask for a pseudo-terminal with `--pty`:
-
-```bash
-srun --cpus-per-task=2 --mem=4G --time=00:30:00 --pty bash
-hostname       # we are on a compute node now
-nproc          # 2
-exit           # give the resources back! The job ends when the shell ends
-```
-
-Always `exit` when you are done. While the shell is open you hold those cores and nobody else can use them, even if you are off getting coffee.
-
-## `sbatch`: submit a job script
-
-For anything that takes a while, you don't want to sit and wait. You write a **job script**: a regular bash script which specifies a job that runs in the background (think like runnning something on tmux). After the standard shebang line, the top lines of the bash script starting with `#SBATCH` are the resource request. Bash ignores them (they start with `#` so they are comments). But they are not comments to `sbatch` who reads them carefully.
-
-```bash
-mkdir -p ~/slurm_demo
-cd ~/slurm_demo
-cat > hello_job.sh << 'EOF'
-#!/bin/bash
-#SBATCH --job-name=hello
-#SBATCH --time=00:05:00
-#SBATCH --cpus-per-task=1
-#SBATCH --mem=1G
-#SBATCH --output=hello_%j.out
-
-echo "Job $SLURM_JOB_ID started on $(hostname) at $(date)"
-echo "I was given $SLURM_CPUS_PER_TASK cores"
-sleep 60
-python3 -c "print(sum(range(10**8)))"
-echo "Done at $(date)"
-EOF
-bash -n hello_job.sh #ensure it parses
-ls -alh
-```
-Note: no need to `chmod` the script for execution as `sbatch` doesn't run your file in place. It reads its contents and sends the contents to Slurm, and Slurm writes that copy out on the compute node with its own permissions and runs it there. The execute bit on your original file never comes into play.
-
-The request lines:
-
-* `--job-name`: a name so you recognize it in `squeue`.
-* `--time`: the wall clock limit, `HH:MM:SS` (or `D-HH:MM:SS`). When it runs out, Slurm kills the job, finished or not. Ask for a bit more than you need: asking for less gets you scheduled sooner but asking for too little loses all the work.
-* `--cpus-per-task`: how many cores.
-* `--mem`: how much memory. Go over it and the job is killed with an "out of memory" (`OOM`) error.
-* `--output`: where the job's stdout and stderr go, since there is no terminal to print to. `%j` is replaced by the job ID so each run gets its own file.
-
-Slurm hands the script information through environment variables that all start with `SLURM_`, e.g. `$SLURM_JOB_ID` and `$SLURM_CPUS_PER_TASK`.
-
-Now submit it:
-
-```bash
-sbatch hello_job.sh
-# Submitted batch job 46637001       <- your job ID
-squeue -u $USER                      # PD then R
-squeue -u $USER                      # run it again a few times... or:
-watch -n 1 squeue -u $USER           # refreshes every second, Ctrl+C to stop watching (not the job!)
-ls                                   # hello_<jobid>.out appears once it starts
-tail -f hello_*.out                  # follow the output live, Ctrl+C to stop
-squeue -u $USER                      # should be done now
-```
+The second line uses the independence assumption: the probability of independent events all happening is the product of their probabilities, and each $Y_i$ depends only on its own row's $\mathbf{x}_i$. The third line uses the Bernoulli PMF definition.
 
-You can log out right after `sbatch` and the job keeps going: it doesn't belong to your terminal at all. This is the real answer to the "how do I keep a long job running after I log out" question from Lecture 5 (`tmux` / `nohup` are for the login node; on a cluster, long jobs go to the scheduler).
-
-You can also pass your own settings into the script through environment variables put before `sbatch` (they get copied into the job). This is how `KEEP_ALIVE=1 sbatch pg_job.sh` works below.
-
-## `scancel`: kill a job
-
-```bash
-sbatch hello_job.sh
-squeue -u $USER          # note the JOBID
-scancel 46637002         # use your job ID
-scancel -u $USER         # careful: cancels ALL your jobs
-```
-
-## After the job: what happened?
+## A set of candidate functions
 
-```bash
-cat hello_*.out
-sacct -u $USER --starttime today --format=JobID,JobName,State,Elapsed,MaxRSS,ExitCode
-```
+Now we want to "fit" $f_\mu$ using our data (the learning-from-data paradigm). How? Is this even possible? **No.** We cannot fit arbitrary functions in any dimension: there are far too many of them, and $n$ rows can never single one out. We need a *set of candidate functions* that we can fit. Each element of this set maps
 
-`sacct` is the history of your jobs (`squeue` only shows jobs that are still pending or running). `State` is `COMPLETED`, `FAILED`, `CANCELLED`, `TIMEOUT` or `OUT_OF_MEMORY`. `MaxRSS` is the most memory the job actually used, which is how you learn what to put in `--mem` next time.
-
-## Slurm job arrays: one script, many tasks
-
-Much of the work in this course is the same computation repeated many times on different pieces: one bootstrap replicate per random seed, one model per setting of its tuning parameters, one simulation per scenario, one file per state. The pieces never need anything from each other. This is called **embarrassingly parallel** work, and for it Slurm has **job arrays**. A **Slurm job array** is one `sbatch` of one job script that Slurm runs as many separate **tasks**, each a normal job with its own node, cores and output file. The tasks differ only by one number: Slurm gives each task its **task ID** in `$SLURM_ARRAY_TASK_ID`, and the script uses it to choose its piece of the work.
-
-Here each task estimates $\pi$ from a million random points in the unit square (the share that falls inside the quarter circle is about $\pi/4$), using its task ID as the random seed so that every task draws different points:
-
-```bash
-cd ~/slurm_demo
-cat > pi_job.sh << 'EOF'
-#!/bin/bash
-#SBATCH --job-name=pi
-#SBATCH --array=1-10%5
-#SBATCH --time=00:05:00
-#SBATCH --cpus-per-task=1
-#SBATCH --mem=1G
-#SBATCH --output=pi_%A_%a.out
-
-python3 -c "
-import random
-random.seed($SLURM_ARRAY_TASK_ID)
-n = 10**6
-hits = sum(random.random()**2 + random.random()**2 < 1 for _ in range(n))
-print($SLURM_ARRAY_TASK_ID, hits, n)
-"
-## `srun` inside a running job
-
-One last trick that we need for postgres: `srun --jobid=<id>` runs a new command *inside a job that is already running*, on its node, with its resources. Normally Slurm would wait until the job's cores are free, so we add `--overlap` to share them with what is already running there.
-
-```bash
-sbatch hello_job.sh                                    # sleeps for 60 sec
-squeue -u $USER                                        # wait until it says R
-srun --jobid=46637687 --overlap hostname               # the same node the job is on
-srun --jobid=46637687 --overlap --pty bash             # a shell inside the job
-ps -u $USER                                            # you can see the job's sleep
-exit
-```
-
-## Our course's limits on moriah
-
-All of us share one Slurm account, `course-52002-26`. Its limits apply to **everyone's running jobs added together, at the same moment**:
-
-* at most **647 cores**
-* at most **15 GPUs** (we won't be using these)
-* at most **~6,250 GB of memory**
-
-Each of us, separately:
-
-* at most **2 interactive jobs** open at once (`srun --pty bash`, and every `srun --jobid=... --overlap --pty psql` counts too). A third one waits until you `exit` one.
-* up to 20,000 jobs submitted at once, and at most 7 days per job (the partition limit).
-
-There is **no budget** of CPU hours to run out of. Using a lot only lowers your priority for a while (`sshare -U` shows your `FairShare`, from 0 to 1, where higher is better). There is also no per-person cap, so a few greedy requests can use up the class's 647 cores and leave everyone else in `PD` with reason `(AssocGrpCpuLimit)` or `(AssocGrpMemLimit)`. Ask for modest resources (≤ 4 cores and ≤ 8G is plenty for this course).
-
-Check them yourself:
-
-```bash
-sshare -U
-sacctmgr show assoc account=course-52002-26 user=$USER format=Account%20,User%12,GrpTRES%60,MaxSubmit
-```
-
-The summary of the rules:
-
-1. Never run heavy work on the login node.
-2. Quick test or interactive work: `srun` (with `--pty bash` for a shell, and `exit` when done).
-3. Real work: write a job script and `sbatch` it.
-4. Check on it with `squeue -u $USER`, kill it with `scancel`, look back with `sacct`.
-5. Ask for what you need (`--time`, `--cpus-per-task`, `--mem`), a bit more to be safe, but not much more: big requests wait longer and keep others out.
-
-## Slurm under other names: AWS, Kubernetes and friends
-
-After you graduate you may never see Slurm again, unless you work in academia, a national lab or a pharma / biotech company running its own cluster. In industry the compute usually lives in the cloud: **AWS Batch** (Amazon), **Google Cloud Batch**, **Azure Batch**, **Kubernetes**, **Databricks** jobs, etc. The good news is that they are all schedulers solving the same problem, and the ideas you just learned carry over.
-
-## Using postgres on moriah for this class
-
-```bash
-#let's navigate to my class home directory (not ~)
-cd /sci/courses/2026/52002/$USER
-pwd
-#there's a job that we can use to run postgres located in our class's shared directory
-less /sci/courses/2026/52002/shared/pg_job.sh
-KEEP_ALIVE=1 sbatch --time=02:00:00 ../shared/pg_job.sh #this starts the postgres server for you inside the compute cluster
-squeue -u $USER #ensure it's working
-export pg_job_id=46639943 #save the job_id for convenience as we'll reference it later
-```
-
-This job (which the HURCS people wrote for us) starts the postgres server in the cluster. By default it lives for two hours. Data persists in our local directories, so if it expires and kicks you out, your data survives. You can make it longer if you care by using ` --time=04:00:00`. The maximum time is 7 days. But you will be billing the class if it's idle. So just keep it on the default two hours.
-
-The server is running, how do we connect to it? We can use `srun` to connect a terminal inside a running job:
-
-```bash
-srun --jobid=${pg_job_id} --overlap --pty psql -h /tmp/pg_${USER}_${pg_job_id} classdb
-```
-
-Now we're inside postgres running on the cluster. It is here you will be doing some database work on the homework. We are using a database called `classdb` because we called `psql classdb`. Let's see how we're set up:
-
-```sql
-\conninfo
--- expected
-\l
--- the usual defaults + classdb
-\dt
--- no tables yet
-\timing on
---let's build a throwaway table
-CREATE TABLE students (
-  id       integer,
-  name     text,
-  born     date,
-  height   double precision,
-  enrolled boolean
-);
---and add a few rows
-INSERT INTO students VALUES
-  (1, 'Noa',   '2003-04-17', 1.68, true),
-  (2, 'Amir',  '2002-11-02', 1.81, true),
-  (3, 'Yael',  '2004-01-29', 1.62, false),
-  (4, 'Omer',  '2003-08-09', NULL, true);
---check they are there
-SELECT * FROM students;
-\dt
--- now students is listed
-\q
-```
-
-We left postgres. Is our data gone? No... it's actually saved to our class home directory
-
-```bash
-ls -alh pgdata/
-```
-
-Where is it exactly? The postgres file system is beyond the scope of the course. But it's there.
-
-Our postgres job started with `sbatch` is still running so we can reconnect into the job within our two hour limit:
-
-```bash
-srun --jobid=${pg_job_id} --overlap --pty psql -h /tmp/pg_${USER}_${pg_job_id} classdb
-```
-
-And now let's make sure our data is still there:
-
-```sql
-SELECT * from students;
-```
-
-This verifies the database data persists on our filesystem. Let's now clean it up since it was just a demo:
-
-```sql
-DROP TABLE students;
-\dt
-\q
-```
-
-Once your're done with your work session, be *considerate* to everyone else in the class (and everyone else on the cluster) and shutdown your postgres server. Do that don't downwith `scancel`:
-
-```bash
-scancel ${pg_job_id} 
-```
+$$
+\mathbb{R}^{p+1} \rightarrow (0, 1),
+$$
 
+i.e. it takes a feature vector $\mathbf{x}$ (the $p$ features plus the leading 1 for the intercept, $p_0 = p + 1$ entries in all) and returns a probability. How about the candidate set we already know from OLS, the linear functions?
+
+$$
+h_\mu(\mathbf{x}) = \beta_0 + \beta_1 x_1 + \ldots + \beta_p x_p \in \left\{ \mathbf{w} \cdot \mathbf{x} \; : \; \mathbf{w} \in \mathbb{R}^{p+1} \right\} \; ?
+$$
+
+We can't use this space, since $\mathbf{w} \cdot \mathbf{x} = w_0 + w_1 x_1 + \ldots + w_p x_p$ returns values outside $(0, 1)$, the space of legal probabilities. But we really like $\mathbf{w} \cdot \mathbf{x}$ because it is
+
+1. easy to interpret, and we have lots of intuition about it from all of the previous modeling we've done, and
+2. monotonic in each of the $x_j$'s: raising $x_j$ always moves the output in the same direction, up if $w_j > 0$ and down if $w_j < 0$.
+
+How do we have our cake and eat it too?
+
+We need a function that takes $\mathbf{w} \cdot \mathbf{x}$ and maps it into the space $(0, 1)$, i.e.
+
+$$
+\phi : \mathbb{R} \rightarrow (0, 1)
+$$
+
+which is called a **link function** (alternatively called the **inverse link function**) because it "links" the two spaces (the reals and the Bernoulli means/probabilities). We restrict the link function to be strictly increasing, so that it keeps the order: a larger $\mathbf{w} \cdot \mathbf{x}$ always means a larger probability, and property 2 above survives. Thus,
+
+$$
+h_\mu \in \left\{ \phi(\mathbf{\beta} \cdot \mathbf{x}) \; : \; \mathbf{\beta} \in \mathbb{R}^{p+1} \right\}
+$$
+## Generalized linear models and the choice of link function
+
+These types of models are called **generalized linear models** (GLMs) because they retain $\mathbf{w} \cdot \mathbf{x}$ (the linear model) but then monotonically transform it in some way. Which link function should we use? There are four common ones. Only the logistic link will be required material. In order of use, with $u$ standing for the real number $\mathbf{w} \cdot \mathbf{x}$:
+
+**1. Logistic / logit:** The CDF of the standard Logistic
+$$
+\phi(u) := \frac{e^{u}}{1 + e^{u}} = \frac{1}{1 + e^{-u}}. \qquad \text{Note: } 1 - \phi(u) = \frac{1}{1 + e^{u}}.
+$$
+
+A GLM with this link is **logistic regression**.
+
+**2. Probit:** The CDF of the standard normal 
+
+$$
+\phi(u) := F_Z(u)
+$$
+
+A GLM with this link is **probit regression**.
+
+**3. Complementary log-log (cloglog):** The CDF of the negative of the standard Gumbel. 
+
+$$
+\phi(u) := 1 - e^{-e^{u}}
+$$
+
+Where does the name come from? Solve for $u$:
+
+$$
+\begin{aligned}
+\phi(u) = 1 - e^{-e^{u}} \;&\Rightarrow\; 1 - \phi(u) = e^{-e^{u}} \\
+                           &\Rightarrow\; \ln\big(1 - \phi(u)\big) = -e^{u} \\
+                           &\Rightarrow\; -\ln\big(1 - \phi(u)\big) = e^{u} \\
+                           &\Rightarrow\; u = \ln\Big(-\ln\big(1 - \phi(u)\big)\Big)
+\end{aligned}
+$$
+
+There are two logs, one inside the other (the "log-log"), and they are applied to $1 - \phi(u)$, the *complement* of the probability $\phi(u)$ (the "complementary").
+
+A GLM with this link is **cloglog regression**.
+
+**4. Cauchit:** The CDF of the standard Cauchy.
+
+$$
+\phi(u) := \frac{1}{2} + \frac{1}{\pi} \arctan(u)
+$$
+
+A GLM with this link is **cauchit regression**.
+
+All four are legal link functions: each is strictly increasing, goes to 0 as $u \rightarrow -\infty$ and goes to 1 as $u \rightarrow \infty$, so each maps $\mathbb{R} \rightarrow (0, 1)$.
+
+
+## Why use the Logistic link?
+
+In practice the four links usually give similar fitted probabilities, so the choice is made on other grounds, and the logistic link wins on two. The first is **interpretation**. Solving $p = \frac{1}{1 + e^{-\mathbf{w} \cdot \mathbf{x}}}$ for the linear part gives $\ln\left(\frac{p}{1 - p}\right) = \mathbf{w} \cdot \mathbf{x}$, where $\frac{p}{1 - p}$ is the **odds** of a 1 (a probability of 0.75 is odds of 3, i.e. "3 to 1"). So the model is linear in the log of the odds, and each $w_j$ has a simple reading: one more unit of $x_j$ adds $w_j$ to the log-odds, i.e. multiplies the odds by $e^{w_j}$, whatever the values of the other $x$'s and wherever the probability started. None of the other three links gives its coefficients a reading this simple. The second is that the logistic link is the **canonical link** for a 0/1 response, a term we will define later. For now it means that the mathematics comes out as clean as it can: the function we will maximize to find the $b$'s has a single peak, and its derivatives have simple formulas that look a lot like those of OLS.
+
+## Logistic regression: which $\mathbf{w}$?
+
+Let's employ the logistic link function and then solve for the $b$'s by maximizing the probability of the data:
+
+$$
+\mathbf{b} := \underset{\mathbf{w} \in \mathbb{R}^{p+1}}{\arg\max} \left\{ \prod_{i=1}^{n} \left( \frac{1}{1 + e^{-\mathbf{w} \cdot \mathbf{x}_i}} \right)^{y_i} \left( \frac{1}{1 + e^{\mathbf{w} \cdot \mathbf{x}_i}} \right)^{1 - y_i} \right\}
+$$
