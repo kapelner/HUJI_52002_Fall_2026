@@ -424,6 +424,15 @@ Let's watch this happen on the retail database of Lecture 9, in the same way we 
 
 ```bash
 psql retail
+\timing on
+\pset pager off
+```
+
+Check tables and views before proceeding to ensure the tables from your lab and the views in lecture 9 are there:
+
+```sql
+\dt+
+\dv+
 ```
 
 ```sql
@@ -479,8 +488,7 @@ SELECT (SELECT count(*) FROM invoices)        AS invoices,
 **Terminal 2: the shop.** The same Python script as in Lecture 9 plays the website and inserts new orders, at about 10 rows per second:
 
 ```bash
-cd $HOME/workspace/HUJI_52002_Fall_2026/lectures/scripts/lec09
-python3 add_orders.py     # needs psycopg; runs until you press Ctrl-C
+python3 $HOME/workspace/HUJI_52002_Fall_2026/lectures/scripts/lec09/add_orders.py     # needs psycopg; runs until you press Ctrl-C
 ```
 
 Nothing has to be done to `big_order_model`. It is a view, so the new orders flow through the cleaning, the join and the featurization by themselves.
@@ -493,8 +501,7 @@ Nothing has to be done to `big_order_model`. It is a view, so the new orders flo
 As in Lecture 9, both run inside one transaction, so both see exactly the same rows. The first run has no saved summary, so its streaming part has to read every row too:
 
 ```bash
-cd $HOME/workspace/HUJI_52002_Fall_2026/lectures/scripts/lec10
-Rscript logistic_batch_vs_stream.R
+Rscript $HOME/workspace/HUJI_52002_Fall_2026/lectures/scripts/lec10/logistic_batch_vs_stream.R
 ```
 
 The initial logistic regression output is here:
@@ -508,7 +515,7 @@ is_sunday   -0.66402    -0.66230    0.00172   0.05185
 is_q4       -0.13961    -0.13982   -0.00021   0.03292
 ```
 
-On the first run, it caches the necessary data. Then look at what happens when you run both the batch (all rows) and the streaming version a little later, after some orders have arrived:
+On the first run, it caches the necessary data. Then look at what happens when you run both the batch (all rows) and the streaming version a little later, after some orders have arrived (this output will differ based on when you run it as there will be a different dataset):
 
 ```text
 previous run: with n = 18402 rows, the last one 581587
@@ -543,13 +550,11 @@ Warning:
 
 And the answer to the question: every coefficient except `n_products` is negative. Among orders with the same number of products, on the same kind of day and in the same season, a UK order has lower odds of being big than an export order ($e^{-0.39} \approx 0.68$, i.e. about 32% lower odds), which agrees with what the OLS of Lecture 9 found for the order value itself.
 
-When you are done, stop the Python script with Ctrl-C and delete the synthetic rows again, so that the tables are back to what the labs expect:
+When you are done, stop the Python script with Ctrl-C and delete the synthetic rows again, so that the tables are back to what the labs expect. Also cleanup the streaming saved inference data:
 
 ```bash
-cd $HOME/workspace/HUJI_52002_Fall_2026/lectures/scripts/lec09
-python3 add_orders.py --cleanup
-cd ../lec10
-Rscript logistic_batch_vs_stream.R --reset     # forget the saved b and H too
+python3 $HOME/workspace/HUJI_52002_Fall_2026/lectures/scripts/lec09/add_orders.py --cleanup
+Rscript $HOME/workspace/HUJI_52002_Fall_2026/lectures/scripts/lec10/logistic_batch_vs_stream.R --reset     # forget the saved b and H too
 ```
 
 ## How Neural Nets are trained
@@ -569,7 +574,9 @@ $$
 
 for a small step size $\eta$, also in a single pass. It keeps no matrix at all and inverts nothing, so each row costs only $O(p)$ time and the memory is $O(p)$. The price is a rougher answer and having to choose $\eta$. It is basically how neural networks are trained.
 
-# Back to prediction: a quick review
+# High Performance Predictiving Modeling with Big Data
+
+## Quick Review of Prediction
 
 Now let's switch back from inference to prediction. Remember the critical difference. Both begin with the same view of the phenomenon $y$:
 
@@ -608,27 +615,49 @@ Is there no price for a complicated $g$? Recall the three sources of the residua
 * **Misspecification**: how far the best $g$ of the chosen kind is from $f$. A complicated $g$ shrinks it, because it can bend to follow $f$.
 * **Estimation**: how far our fitted $g$ is from that best one. A complicated $g$ usually makes it worse, but it shrinks as $n$ grows. So with big data we can afford a much more flexible $g$.
 
-If $g$ is too flexible for the data, it memorizes the rows it was fit on, $\delta$'s included, and does badly on new ones: **overfitting**. So we judge every $g$ by its error on **held-out** rows, which were not used to fit it.
+If $g$ is too flexible for the data, it memorizes the rows it was fit on, $\delta$'s included, and does badly on new ones: **overfitting** This is which type of error?
 
-In Lecture 8 we said that on tables, gradient-boosted trees and random forests are usually difficult to beat for prediction. Now we'll meet them, and see how they are made fast enough for big data:
 
-1. A single decision tree.
-2. Many trees: random forests. They predict well and their runtime is only a little worse than linear in $n$, but the constant is large and the model itself grows with $n$, so on big data they are slow and run out of memory.
+
+
+
+
+
+Estimation error. In order to not delude ourselves into thinking these errors don't exist, we need to judge every $g$ by its error on **held-out** rows, i.e., rows which were not used to fit $g$.
+
+In Lecture 8 we foreshadowed that on tables, gradient-boosted trees and random forests are usually difficult to beat for prediction. Now we'll meet them, and see how they are made fast enough for big data:
+
+1. A single decision tree. Classic and rarely used for serious prediction anymore. Instead, they form the atomic elements inside modern methods.
+2. Many trees: random forests. They predict well and their runtime is only a little worse than linear in $n$, but the runtime constant is large and the model itself grows with $n$, so on big data they are slow and run out of memory.
 3. XGBoost: small trees that correct each other, and a much faster way to find splits.
 4. XGBoost straight from Postgres, without a data frame.
 5. Postgres extensions.
 
-We cannot fully explain these models here; that takes a machine learning course. So here is one paragraph on each, with its history, and then we go to what matters for big data: the time and the memory.
+We cannot fully explain these models here; that takes a machine learning course. 
 
-# Decision trees
+Here's a link to my Spring 2025 [data science fundamentals and machine learning course on YouTube](https://www.youtube.com/playlist?list=PLIwvCnCDnF14ni_EZAlRBkh3EK6JTV6nN) that explains trees, random forests and boosted trees from the ground up. It takes about 9hr to flesh it out. The relevant lectures are here:
+
+* [Lecture 18: Regression Trees](https://www.youtube.com/watch?v=_qxON2Krnq8&list=PLIwvCnCDnF14ni_EZAlRBkh3EK6JTV6nN)
+* [Lecture 19: Tree Demos and Bias-Variance](https://www.youtube.com/watch?v=2o_cMZmznLU&list=PLIwvCnCDnF14ni_EZAlRBkh3EK6JTV6nN)
+* [Lecture 20: Bias-Variance Decomposition and Bagging](https://www.youtube.com/watch?v=jzo2M5gP45c&list=PLIwvCnCDnF14ni_EZAlRBkh3EK6JTV6nN)
+* [Lecture 21: Bagging and Random Forests](https://www.youtube.com/watch?v=rC0tTV4BYKQ&list=PLIwvCnCDnF14ni_EZAlRBkh3EK6JTV6nN)
+* [Lecture 24: Gradient Boosting](https://www.youtube.com/watch?v=0Ncflr5Y0_Q&list=PLIwvCnCDnF14ni_EZAlRBkh3EK6JTV6nN)
+
+So we'll give the 10min version: one paragraph on each, with its history, and then we go to what matters for big data: accuracy, runtime and the memory usage.
+
+## Decision trees
 
 A **decision tree** is a $g$ made of yes / no questions. It splits the rows in two by one feature at one cut point (e.g. "is $x_3 < 0.5$?"), choosing the split that reduces the error the most, and then does the same within each side, again and again. To predict for a new unit, follow the answers down to a final group, called a **leaf**, and predict the average $y$ of the rows there (or their most common $y$, if $y$ is nominal). Curves and interactions come for free, unlike in OLS. The idea came from social scientists with survey data: Morgan and Sonquist at the University of Michigan published the first regression tree algorithm, AID, in 1963. Trees became a standard tool in the 1980s, in statistics through the book *Classification and Regression Trees* (**CART**) of Breiman, Friedman, Olshen and Stone (1984), and in computer science through Quinlan's ID3 (1986). Their weakness is that a deep tree overfits: change a few rows and you may get a very different tree.
 
-# Random forests
+## Random forests
 
 A **random forest** turns that weakness into a strength: grow many deep trees that differ from each other, and average their predictions, so that their individual mistakes largely cancel. The trees differ because each one is grown on its own bootstrap sample ($n$ rows drawn from our $n$ rows with replacement), and because each split may look at only a few randomly chosen features (`mtry` of the $p$). Averaging trees over bootstrap samples is called **bagging** (Breiman, 1996), and choosing features at random goes back to Ho's "random decision forests" (1995). Leo Breiman, of the CART book, put the two together in "Random Forests" (2001), one of the most cited papers in statistics. Can you read this $g$? No: it is hundreds of trees with thousands of leaves each. Do we care? No, we are predicting.
 
-## Demo: does it predict well?
+## Gradient boosted trees
+
+**Gradient boosted trees** also add up many trees, but in a different way. The trees of a forest are deep and know nothing of each other. In **boosting**, they are small (say 6 levels) and grown one after the other, each one fit to the errors that the trees before it still make. Each small tree is a poor model by itself, but their sum is an excellent one. It began as a question in theory: Kearns and Valiant asked in the late 1980s whether many weak models can be combined into a strong one. Schapire proved in 1990 that they can, and with Freund made it practical with **AdaBoost** (1997). Friedman, also of the CART book, extended it to general losses as **gradient boosting** (2001).
+
+## Demo: does a random forest predict well?
 
 We simulate, so that we know the truth. There are $p = 20$ features, all independent and uniform between 0 and 1, but only five matter, through curves and interactions:
 
@@ -735,10 +764,6 @@ The two languages draw different random numbers, so the data are not identical, 
 
 Look at the `seconds` column. Why does it take so long?
 
-
-
-
-
 * To find the best cut point of one feature in one node, the exact method needs that node's rows in the order of the feature. Sorting costs $O(n \log n)$ for all the nodes of one level of the tree.
 * That is done for `mtry` features, at every level. The trees are grown deep, until the leaves hold only about 5 rows, so there are about $\log n$ levels.
 * All of it is repeated for $B$ trees:
@@ -747,9 +772,9 @@ $$
 O(B \cdot \texttt{mtry} \cdot n \log^2 n) = O(B \sqrt{p} \; n \log^2 n) \quad \text{with the usual } \texttt{mtry} = \sqrt{p}
 $$
 
-So the forest is cheap in $p$ (only $\sqrt{p}$!). Its problem is $n$.
+So the forest is cheap in $p$ (only $\sqrt{p}$!). Its problem is $n$. But big data usually means "big $n$".
 
-(This is for reasonably balanced trees that sort in every node; clever implementations save some of the sorting.) On paper that is only a little worse than linear. On top of it, a big forest jumps around in memory and no longer fits in the CPU's fast cache. Let's measure the growth as we did for OLS in Lecture 9, and extrapolate:
+(This is for reasonably balanced trees that sort in every node; clever implementations save some of the sorting.) On paper that is only a little worse than linear. On top of it, a big forest jumps around in memory and no longer fits in the CPU's fast cache. Let's measure the growth and extrapolate:
 
 ```{r}
 #| eval: false
@@ -782,10 +807,6 @@ These are extrapolations far outside our grid, so read them as orders of magnitu
 
 How much RAM does it need, as a function of $n$ and $p$?
 
-
-
-
-
 * The data: $n$ rows by $p$ columns, $O(np)$.
 * The trees: they are grown until the leaves hold about 5 rows, so each tree has a number of leaves proportional to $n$. We keep all $B$ of them: $O(Bn)$. This does not depend on $p$, because a split stores just one feature and one cut point.
 
@@ -795,15 +816,15 @@ $$
 
 Usually $B$ is bigger than $p$ (here 300 against 20), so **the model is bigger than the data it was fit on**.
 
-Let's check. The script `scripts/lec11/fit_once.py` (and `fit_once.R`) fits one model in a process of its own, and `/usr/bin/time` reports the most RAM that process ever used, as in Lab 3. We subtract the same process without the fit:
+Let's check. The script `scripts/lec10/fit_once.py` (and `fit_once.R`) fits one model in a process of its own, and `/usr/bin/time` reports the most RAM that process ever used, as in Lab 3. We subtract the same process without the fit:
 
-|   Rows | Forest, R | Forest, Python | XGBoost, R | XGBoost, Python |
-|-------:|----------:|---------------:|-----------:|----------------:|
-| 10,000 |    199 MB |          94 MB |      18 MB |           19 MB |
-| 20,000 |    396 MB |         192 MB |      21 MB |           24 MB |
-| 40,000 |    786 MB |         380 MB |      25 MB |           31 MB |
+|   Rows | The data ($\mathbf{X}$) | Forest, R | Forest, Python | XGBoost, R | XGBoost, Python |
+|-------:|------------------------:|----------:|---------------:|-----------:|----------------:|
+| 10,000 |                  1.6 MB |    199 MB |          94 MB |      18 MB |           19 MB |
+| 20,000 |                  3.2 MB |    396 MB |         192 MB |      21 MB |           24 MB |
+| 40,000 |                  6.4 MB |    786 MB |         380 MB |      25 MB |           31 MB |
 
-: Peak RAM of one fit with 300 trees, on top of the data. (XGBoost comes next.)
+: Peak RAM of one fit with 300 trees, on top of the data. The data column is $n \times p \times 8$ bytes, with $p = 20$. (XGBoost comes next.)
 
 The forest doubles whenever $n$ doubles, as the $Bn$ says. The data itself is only 6.4 MB at 40,000 rows. Extrapolate to 10 million rows, 250 times more: about 190 GB in R and 90 GB in Python. No laptop has that, so **the forest runs out of memory before it runs out of time**.
 
@@ -813,7 +834,7 @@ Yes: the trees do not depend on each other, so a forest is embarrassingly parall
 
 # XGBoost
 
-In **boosting**, the trees are small (say 6 levels) and grown one after the other, each one fit to the errors that the trees before it still make. Each small tree is a poor model by itself, but their sum is an excellent one. It began as a question in theory: Kearns and Valiant asked in the late 1980s whether many weak models can be combined into a strong one. Schapire proved in 1990 that they can, and with Freund made it practical with **AdaBoost** (1997). Friedman, also of the CART book, extended it to general losses as **gradient boosting** (2001). **XGBoost** ("extreme gradient boosting") was started by Tianqi Chen, then a PhD student at the University of Washington, in 2014. It is a very fast implementation that quickly became a favorite in prediction competitions: of the 29 winning solutions that Kaggle's blog published in 2015, 17 used it (Chen and Guestrin, 2016). It also uses a trick we know from streaming logistic regression: it replaces the loss by its second-order Taylor approximation.
+**XGBoost** ("extreme gradient boosting") was started by Tianqi Chen, then a PhD student at the University of Washington, in 2014. It is a very fast implementation of gradient boosted trees that quickly became a favorite in prediction competitions: of the 29 winning solutions that Kaggle's blog published in 2015, 17 used it (Chen and Guestrin, 2016). It also uses a bunch of tricks e.g., the one we know from streaming logistic regression: it replaces the loss by its second-order Taylor approximation.
 
 ## Why it is fast and small
 
@@ -829,10 +850,9 @@ Each of them removes one of the two logarithms of the forest's runtime. Side by 
 +:==================+:================================+:================================+
 | **Runtime**       | $O(B \sqrt{p} \; n \log^2 n)$   | $O(B \, D \, p \, n)$           |
 +-------------------+---------------------------------+---------------------------------+
-| **Memory**        | $O(np + Bn)$                    | $O(np + B \, 2^D)$              |
+| **Model Memory**  | $O(Bn)$                         | $O(B \, 2^D)$                   |
 +-------------------+---------------------------------+---------------------------------+
-| **Of which: the   | $O(Bn)$                         | $O(B \, 2^D)$                   |
-| model**           |                                 |                                 |
+| **Total Memory**  | $O(np + Bn)$                    | $O(np + B \, 2^D)$              |
 +-------------------+---------------------------------+---------------------------------+
 
 XGBoost is linear in $n$. (It has $p$ where the forest has $\sqrt{p}$, because by default every split looks at all the features.) For a fixed $D$, the only part of its memory that grows with $n$ is the data itself.
@@ -922,7 +942,7 @@ print((intercept + slope * np.array([1e6, 1e7, 1e8])) / 60)                 # pr
 
 For 10 million rows that is 2 to 4 *minutes*, where the forest's extrapolation gave 5 to 33 *hours*.
 
-XGBoost is fast enough to check this one. `scripts/lec11/fit_once.py` and `fit_once.R` really fit 10 million rows:
+XGBoost is fast enough to check this one. `scripts/lec10/fit_once.py` and `fit_once.R` really fit 10 million rows:
 
 | 10 million rows, 20 features           |         R |    Python |
 |:---------------------------------------|----------:|----------:|
@@ -936,8 +956,8 @@ The R extrapolation was good. The Python one was twice too long, because other p
 
 * **Time.** On 40,000 rows in R: 1.5 seconds against the forest's 40, almost 30 times faster on the same cores. In Python: 2.3 against 26, about 11 times faster. On *eight times* as many rows XGBoost still needs only 5 to 10 seconds.
 * **Growth.** From 40,000 to 320,000 rows the time grows about 4 times, not 8, because part of it does not depend on $n$ (scanning the bins, for example). For larger $n$ expect it to approach linear.
-* **Error.** About 1.06 against 1.45 on the same 40,000 rows, and 1.03 on all 320,000, almost at the floor of 1. Here it is both faster and better. On real data the two are often much closer in error; the difference in time stays.
-* **Memory.** The model is about 1.4 MB, whatever $n$ is, because a tree of depth 6 has at most $2^6 = 64$ leaves.
+* **Error.** About 1.06 against 1.45 on the same 40,000 rows, and 1.03 on all 320,000, almost at the floor of 1. Here it is both faster and better. On real data the two are often much closer in error. But the difference in time and memory stays.
+* **Memory.** The model is about 1.4 MB, regardless of $n$, because a tree of depth 6 has at most $2^6 = 64$ leaves.
 
 Your times will be different, and they jump around from run to run when other programs are using the computer, as they were here (see the jump at 80,000 rows in Python). So don't read these tables as a race between R and Python.
 
@@ -962,14 +982,14 @@ But we can *not* skip memory altogether. Every level of every tree passes over a
 We simulate the same data as before, but inside Postgres: 10 million rows, about 2 GB on disk. It takes a minute or two.
 
 ```bash
-cd $HOME/workspace/HUJI_52002_Fall_2026/lectures/scripts/lec11
-createdb lec11
-psql lec11 -f big_table.sql
+cd $HOME/workspace/HUJI_52002_Fall_2026/lectures/scripts/lec10
+createdb lec10
+psql lec10 -f big_table.sql
 ```
 
 ## The code
 
-XGBoost asks for the data through an object with two methods: `reset` (start again from the first row) and `next` (hand over one more batch). We write them on top of ADBC, the fast driver of Lecture 8, which can give us the result of a query one batch at a time. This is the heart of `scripts/lec11/xgb_from_postgres.py`:
+XGBoost asks for the data through an object with two methods: `reset` (start again from the first row) and `next` (hand over one more batch). We write them on top of ADBC, the fast driver of Lecture 8, which can give us the result of a query one batch at a time. This is the heart of `scripts/lec10/xgb_from_postgres.py`:
 
 ```{python}
 #| eval: false
@@ -1001,7 +1021,7 @@ class PostgresBatches(xgb.DataIter):
         return False
 
 
-conn = adbc.connect("postgresql:///lec11?host=/var/run/postgresql")
+conn = adbc.connect("postgresql:///lec10?host=/var/run/postgresql")
 with conn.cursor() as cur:                 # all passes must see the same rows, even if someone inserts meanwhile
     cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
 
@@ -1062,7 +1082,7 @@ These were run while other programs kept the computer busy, so the seconds are r
 When you are done, delete the 2 GB:
 
 ```bash
-dropdb lec11
+dropdb lec10
 ```
 
 # Postgres extensions
@@ -1109,26 +1129,36 @@ CREATE EXTENSION vector;
 -- HINT:  The extension must first be installed on the system where PostgreSQL is running.
 ```
 
-So do step 1 in the terminal. The `18` is the version of your Postgres (`psql --version`), because extension files are built for one version:
+So do step 1 in the terminal. Extension files are built for one version of Postgres, so first ask your *server* which version it is (`psql --version` gives the version of the `psql` program, which may be different):
 
-```bash
-sudo apt install postgresql-18-pgvector      # Mac: brew install pgvector
+```sql
+SHOW server_version;
 ```
 
-Then `CREATE EXTENSION vector;` works. Some extensions (e.g. `pg_stat_statements`, which records how long your queries take) also need a line in the server's configuration file, `shared_preload_libraries`, and a restart.
+If it is not 18, replace the `18` below with your number. With the wrong number the installation works, but `CREATE EXTENSION` still gives the same error:
+
+```bash
+sudo apt install postgresql-19-pgvector      # Mac: brew install pgvector
+```
+
+Then `CREATE EXTENSION vector;` works. 
+
+```sql
+CREATE EXTENSION vector;
+```
+
+Some extensions (e.g. `pg_stat_statements`, which records how long your queries take) also need a line in the server's configuration file, `shared_preload_libraries`, and a restart.
 
 An extension's code runs inside the server and can do anything the server can, so install only ones you trust. This is also why step 1 needs `sudo`: on a machine you do not manage, such as moriah, ask the administrators.
 
 ## XGBoost as an extension?
 
-It exists, but not for us:
+It exists, but not for us yet. **PostgresML** (`pgml`) trains XGBoost with one `SELECT`. As of December 2026 its latest version (2.10.0) supports Postgres only up to 17, and ours is newer.
 
-* **PostgresML** (`pgml`) trains XGBoost with one `SELECT`. As of December 2026 its latest version (2.10.0) supports Postgres 15 to 17, and we have 18.
-* **Apache MADlib** had it too (for classification only), but the project has been retired.
-
-With PostgresML it looks like this (from its documentation, not run here):
+With PostgresML it would look like this (from its documentation). **Do not run it: it fails on our Postgres** (18 or newer), because the extension cannot be installed there:
 
 ```sql
+-- on our computers:  ERROR:  schema "pgml" does not exist
 SELECT * FROM pgml.train('Big orders', task => 'regression', relation_name => 'big',
                          y_column_name => 'y', algorithm => 'xgboost');
 ```
@@ -1139,9 +1169,9 @@ This saves the trip to R or Python, but not the memory: the server now needs the
 
 * CatBoost, and interpreting tree models (e.g. SHAP values).
 
-# Sampling: do we need all $n$ rows?
 
-<!-- DRAFT OUTLINE (moved here from lec11). Parts marked TODO still need prose and code; nothing in this unit has been run yet. -->
+
+# Sampling: do we need all $n$ rows?
 
 Lecture 9 and the streaming logistic regression unit showed how to fit a model to *all* $n$ rows, streaming them past R a chunk at a time, and XGBoost read all of them too. This unit asks the question a statistician should ask first: **do we need all $n$?** Usually not. A well-chosen sample answers the question almost as precisely, in a fraction of the time and memory, and the precision we give up is smaller than the errors that no amount of data removes.
 
@@ -1155,57 +1185,467 @@ The plan:
 
 ## Why a sample is enough
 
-TODO prose and a chalkboard derivation. Points:
+What do we lose by using $n$ rows instead of all $N$? Suppose we want a number $\theta$ (a mean, a slope) and our estimate from a sample is $\hat{\theta}$. How far off is it, on average?
 
-* The standard error of a mean or a regression coefficient is about $\sigma / \sqrt{n}$. Going from $n = 10^6$ to $n = 10^9$ makes it about 30 times smaller, but it was already tiny.
-* **Total error = bias + sampling error.** A wrong model (a missing variable, a nonlinearity), a biased data source or a measurement problem gives bias, which does not shrink as $n$ grows. Once the sampling error is far below the bias, more rows buy nothing.
-* Rule of thumb to state: choose $n$ from the precision you need, not from how much data exists. Example: a proportion to within ±0.1 percentage point (95%) needs about $n = 1/0.001^2 \approx 10^6$ rows, whatever the population size.
-* The **finite population correction** $\sqrt{1 - n/N}$ shows the population size $N$ barely matters once $n \ll N$.
 
-TODO: an R demo with Lecture 9's simulated million rows: fit on samples of size $10^3, 10^4, 10^5, 10^6$, plot the estimate with its CI against $n$ on a log scale, and add the true value.
+
+
+
+Add and subtract $\mathbb{E}[\hat{\theta}]$ inside the square. The cross term is zero, because $\mathbb{E}\big[\hat{\theta} - \mathbb{E}[\hat{\theta}]\big] = 0$:
+
+$$
+\begin{aligned}
+\mathbb{E}\left[ (\hat{\theta} - \theta)^2 \right]
+  &= \mathbb{E}\left[ \left( \hat{\theta} - \mathbb{E}[\hat{\theta}] + \mathbb{E}[\hat{\theta}] - \theta \right)^2 \right] \\
+  &= \underbrace{\mathbb{E}\left[ \left( \hat{\theta} - \mathbb{E}[\hat{\theta}] \right)^2 \right]}_{\text{sampling error: } SE^2} + \underbrace{\left( \mathbb{E}[\hat{\theta}] - \theta \right)^2}_{\text{bias}^2}
+\end{aligned}
+$$
+
+* **The sampling error shrinks with $n$, but slowly.** For a mean, $SE = \sigma / \sqrt{n}$, and for a regression coefficient it is also a constant over $\sqrt{n}$. So 100 times more rows give only 10 times more precision. Going from a million rows to a billion makes the SE about 30 times smaller, but it was already tiny.
+* **The bias does not shrink at all.** It comes from a wrong model (a missing feature, a curve we drew as a line), from data that do not represent the population, or from bad measurements. More rows of the same kind repeat the same mistake.
+
+So once the sampling error is far below the bias, more rows buy nothing. Then time is better spent on the model and on the quality of the data.
+
+**How big should $n$ be?** Decide which precision you need, and solve for $n$. For a proportion, the 95% margin of error is at most $1.96 \sqrt{0.5 \cdot 0.5 / n} \approx 1 / \sqrt{n}$, so
+
+$$
+n \approx \frac{1}{\text{margin}^2}
+$$
+
+A margin of 3 percentage points needs about 1,000 rows, which is why so many polls have about that size. A margin of 0.1 percentage points needs about a million.
+
+**Where is the population size $N$ in this formula?** Nowhere! When we sample without replacement from a finite population, the exact SE of a mean has one more factor, the **finite population correction**:
+
+$$
+SE = \frac{\sigma}{\sqrt{n}} \sqrt{1 - \frac{n}{N}}
+$$
+
+With $n$ = 1,000 this factor is 0.99995 for a population of 10 million and 0.9999985 for 330 million. So a poll of 1,000 people is as precise for the USA as it is for Israel. What matters is how many rows you took, not which fraction of the population they are.
+
+### Demo: one million rows, or fewer?
+
+We simulate a million rows where the true slope of $x_1$ is 2. Then we fit the right model, and also a wrong one that is missing $x_2$, on samples of different sizes:
+
+```{r}
+#| eval: false
+set.seed(52002)
+N  <- 1e6
+x1 <- rnorm(N)
+x2 <- 0.05 * x1 + rnorm(N)                       # slightly related to x1
+y  <- 1 + 2 * x1 + x2 + rnorm(N, sd = 3)         # the true slope of x1 is 2
+
+slope <- function(n, formula) {
+  rows <- sample(N, n)                           # a simple random sample of n rows
+  fit  <- lm(formula, data = data.frame(y, x1, x2)[rows, ])
+  summary(fit)$coefficients["x1", 1:2]           # the estimate and its standard error
+}
+sizes <- c(1e3, 1e4, 1e5, 1e6)
+right <- t(sapply(sizes, slope, formula = y ~ x1 + x2))
+wrong <- t(sapply(sizes, slope, formula = y ~ x1))         # x2 is missing
+results <- data.frame(n = sizes, b_right = right[, 1], se_right = right[, 2],
+                      b_wrong = wrong[, 1], se_wrong = wrong[, 2])
+print(format(round(results, 4), scientific = FALSE), row.names = FALSE)
+```
+
+```text
+       n b_right se_right b_wrong se_wrong
+    1000  1.9834   0.0950  2.0793   0.1043
+   10000  1.9788   0.0300  2.0305   0.0318
+  100000  1.9865   0.0095  2.0494   0.0100
+ 1000000  1.9997   0.0030  2.0509   0.0032
+```
+
+To see it, plot each estimate with its 95% confidence interval. The dashed line is the truth:
+
+```{r}
+#| eval: false
+library(ggplot2)
+both <- data.frame(n = rep(sizes, 2), model = rep(c("right model", "x2 is missing"), each = 4),
+                   b = c(results$b_right, results$b_wrong), se = c(results$se_right, results$se_wrong))
+ggplot(both, aes(n, b, ymin = b - 1.96 * se, ymax = b + 1.96 * se)) +
+  geom_pointrange() + geom_hline(yintercept = 2, linetype = "dashed") +
+  scale_x_log10() + facet_wrap(~ model)
+```
+
+* **Right model:** every 10 times more rows make the SE about $\sqrt{10} \approx 3.2$ times smaller. With 10,000 rows, 1% of the data, we already know the slope to within about 0.06.
+* **Wrong model:** the estimate settles down just as nicely, but on 2.05 instead of 2 (it also picks up the effect of the missing $x_2$: $2 + 0.05 \cdot 1$). With 1,000 or 10,000 rows, the confidence interval still contains 2. With a million it is about $2.051 \pm 0.006$, far from the truth and very sure of itself. **Big data made us more confident in a wrong answer.**
 
 ## Simple random samples
 
+In a **simple random sample** (SRS) of size $n$, every set of $n$ rows has the same chance of being the sample.
+
 ### In SQL
 
-* `TABLESAMPLE BERNOULLI (1) REPEATABLE (52002)`: each row kept independently with probability 1%, as in Lecture 4's `covid_1pct`. The sample size is random, around 1%.
-* `TABLESAMPLE SYSTEM (1)`: keeps whole 8 KB pages, so it is much faster but *not* a simple random sample (rows on the same page come together, like a cluster sample).
-* `ORDER BY random() LIMIT n`: an exact sample size, but it sorts the whole table.
+In Lecture 4 we met two ways to sample a table. Here they are again, with a third:
 
-TODO: compare the three on `daily_counts` with `EXPLAIN ANALYZE` (time) and with the spread of an estimate over repeated samples (quality).
+* `TABLESAMPLE BERNOULLI (1)` reads every row and keeps each one with probability 1%, independently. The size of the sample is random, around 1%. (Given its size, it is an SRS.)
+* `ORDER BY random() LIMIT n` gives an SRS of exactly $n$ rows, but it reads the whole table and sorts it by a random number.
+* `TABLESAMPLE SYSTEM (1)` picks 1% of the table's 8 KB *pages* (Lecture 6) and keeps all the rows on them. It never reads the other pages.
+
+`SYSTEM` must be the fastest. What is the catch?
+
+
+
+
+
+Rows on the same page come together, so it is not an SRS. It is a **cluster sample**, and rows that are neighbors on the disk are often similar. Let's measure both the time and the quality. First the time, on the 884,737 rows of `daily_counts`:
+
+```bash
+psql lec04
+```
+
+```sql
+EXPLAIN (ANALYZE, BUFFERS) SELECT avg(cases) FROM daily_counts TABLESAMPLE BERNOULLI (1);
+EXPLAIN (ANALYZE, BUFFERS) SELECT avg(cases) FROM daily_counts TABLESAMPLE SYSTEM (1);
+EXPLAIN (ANALYZE, BUFFERS) SELECT avg(cases)
+  FROM (SELECT cases FROM daily_counts ORDER BY random() LIMIT 8847) AS s;
+```
+
+Now the quality. A good method gives almost the same estimate every time we use it. So in R we draw 200 samples with each method, estimate the mean of `cases` from each, and look at how much the 200 estimates vary:
+
+```{r}
+#| eval: false
+library(DBI)
+con <- dbConnect(RPostgres::Postgres(), dbname = "lec04")
+avg_of <- function(from) dbGetQuery(con, paste("SELECT avg(cases)::float AS a, count(*)::int AS n FROM", from))
+queries <- c(
+  bernoulli = "daily_counts TABLESAMPLE BERNOULLI (1)",
+  system    = "daily_counts TABLESAMPLE SYSTEM (1)",
+  order_by  = "(SELECT cases FROM daily_counts ORDER BY random() LIMIT 8847) AS s")
+results <- sapply(queries, function(q) {
+  r <- do.call(rbind, replicate(200, avg_of(q), simplify = FALSE))
+  c(smallest_n = min(r$n), largest_n = max(r$n), mean_of_estimates = mean(r$a), sd_of_estimates = sd(r$a))
+})
+avg_of("daily_counts")$a          # the truth, from all the rows: 1952.319
+round(t(results), 1)
+```
+
++-------------------------+----------------+----------------+---------------------+
+|                         | `BERNOULLI`    | `SYSTEM`       | `ORDER BY random()` |
++:========================+===============:+===============:+====================:+
+| **Pages read**          | all 4,832      | about 40 to 60 | all 4,832           |
++-------------------------+----------------+----------------+---------------------+
+| **Time**                | about 25 ms    | about 2 ms     | about 165 ms        |
++-------------------------+----------------+----------------+---------------------+
+| **Rows in the sample**  | 8,537 to 9,110 | 5,180 to       | exactly 8,847       |
+|                         |                | 13,135         |                     |
++-------------------------+----------------+----------------+---------------------+
+| **Mean of the 200       | 1,950          | 1,944          | 1,952               |
+| estimates**             |                |                |                     |
++-------------------------+----------------+----------------+---------------------+
+| **SD of the 200         | 112            | **326**        | 108                 |
+| estimates**             |                |                |                     |
++-------------------------+----------------+----------------+---------------------+
+
+: Three ways to take 1% of `daily_counts`. The truth is 1,952.
+
+* **All three are centered at the truth** (up to simulation noise), so none of them is biased here.
+* **`SYSTEM` is more than 10 times faster, but its estimates vary 3 times as much.** We loaded this table in the order of the dates, so the roughly 180 rows of a page come from the same day or two. A page from March 2020 has only small numbers and a page from December only bigger ones. 180 such rows tell us much less than 180 independent ones.
+* **How much less?** The variance is $(326/108)^2 \approx 9$ times bigger (this ratio is called the **design effect**). The variance of a mean is proportional to $1/n$, so our 8,847 rows are worth only about $8847 / 9 \approx 970$ independent ones.
+* **The usual formula does not know this.** $s / \sqrt{n}$ on a `SYSTEM` sample gives about 108 when the real SE is 326, so the confidence intervals are far too narrow.
+
+So use `BERNOULLI` by default. Use `SYSTEM` when the table is so big that reading all of it is out of the question, or for a quick look, and don't trust its standard errors.
 
 ### From a stream: reservoir sampling
 
-How do you draw a sample of exactly $k$ rows from a stream whose length you don't know in advance, in one pass, keeping only $k$ rows in memory? **Reservoir sampling**: keep the first $k$ rows; then the $i$-th row replaces a random one of the $k$ with probability $k/i$. At every moment the reservoir is a simple random sample of the rows seen so far.
+How do you draw a sample of exactly $k$ rows from a stream whose length you don't know in advance, in one pass, keeping only $k$ rows in memory?
 
-TODO: the proof by induction (chalkboard, short), and a 10-line R or Python version run on covid.csv read line by line.
+
+
+
+
+**Reservoir sampling.** Keep the first $k$ rows: they are the reservoir. From then on, when the $i$-th row arrives, let it in with probability $k/i$. If it gets in, it replaces one of the $k$ rows in the reservoir, chosen at random.
+
+**Claim:** after $i \ge k$ rows, each of them is in the reservoir with probability $k/i$.
+
+**Proof**, by induction on $i$:
+
+* *Start, $i = k$.* All $k$ rows are in, with probability $1 = k/k$.
+* *Step, from $i$ to $i + 1$.* Suppose the claim is true after $i$ rows. The new row gets in with probability $k/(i+1)$ by construction. What about an old row? It must have been in, and it must survive. It is thrown out only if the new row gets in *and* replaces exactly this one:
+
+$$
+\underbrace{\frac{k}{i}}_{\text{was in}} \cdot \Bigg( 1 - \underbrace{\frac{k}{i+1}}_{\text{new row gets in}} \cdot \underbrace{\frac{1}{k}}_{\text{and hits this one}} \Bigg)
+= \frac{k}{i} \cdot \frac{i}{i+1} = \frac{k}{i+1} \qquad \blacksquare
+$$
+
+(The same argument for a whole set of $k$ rows, instead of one row, shows that all sets are equally likely. So the reservoir is an SRS of the rows so far, at every moment.)
+
+In Python, on `covid.csv` read line by line:
+
+```bash
+cd ~/workspace/HUJI_52002_Fall_2026/scratch/lec04       # where we put covid.csv in Lecture 4
+```
+
+```{python}
+#| eval: false
+import csv, random
+
+def reservoir(stream, k):
+    sample = []
+    for i, row in enumerate(stream, start=1):      # i = how many rows we have seen
+        if i <= k:
+            sample.append(row)                     # the first k rows fill the reservoir
+        else:
+            j = random.randrange(i)                # a random integer from 0 to i - 1
+            if j < k:                              # happens with probability k / i,
+                sample[j] = row                    # and then j is a random place in the reservoir
+    return sample
+
+random.seed(52002)
+with open("covid.csv") as f:
+    sample = reservoir(csv.DictReader(f), k=1000)  # DictReader reads one line at a time
+print(len(sample), sum(int(row["cases"]) for row in sample) / 1000)
+```
+
+```text
+1000 2984.314
+```
+
+The true mean is 1,952. Is there a bug? Check the claim directly: draw 3 of the numbers 1 to 10, many times. Each number should be in 30% of the samples:
+
+```{python}
+#| eval: false
+from collections import Counter
+counts = Counter()
+for _ in range(100_000):
+    counts.update(reservoir(range(1, 11), k=3))
+print([round(counts[i] / 100_000, 3) for i in range(1, 11)])
+```
+
+```text
+[0.3, 0.3, 0.299, 0.298, 0.301, 0.302, 0.3, 0.301, 0.298, 0.3]
+```
+
+No bug, just an unlucky sample. The `cases` are extremely skewed: most rows are small and a few big counties have hundreds of thousands. Their standard deviation is about 10,100, so with $k$ = 1,000 rows the SE is about $10100 / \sqrt{1000} \approx 320$, and a few extra rows from Los Angeles are enough to pull the mean far up. **For very skewed data, even 1,000 rows can be a small sample.**
 
 ## Stratified samples
 
-TODO prose. Points:
+Take 1% of `daily_counts` and ask for the mean `cases` of *each state*. Texas has 67,002 rows, so about 670 of them are in the sample. Guam has 292 rows. How many of those do we get?
 
-* Split the population into **strata** (e.g. states) and sample within each. Small strata are guaranteed to appear, and the variance falls when the strata differ from each other.
-* **Proportional allocation** vs **equal allocation** (oversampling small states). With unequal allocation every row carries a **weight**, $N_h / n_h$, and estimates must use it, or small states count as much as California.
-* In SQL: `row_number() OVER (PARTITION BY state ORDER BY random())`, then keep `rn <= n_h`. That is the window function from Lecture 6.
 
-TODO: state-level estimates from a 1% SRS vs a stratified sample of the same total size, repeated 200 times, comparing the spread for small states.
+
+
+
+About 3, and sometimes none. An SRS is good for the whole and bad for its small parts. The fix: split the population into groups called **strata** (here, the states) and take a separate SRS of $n_h$ rows from the $N_h$ rows of each stratum $h$. How to choose the $n_h$?
+
+* **Proportional allocation:** the same fraction of every stratum, $n_h = n \cdot N_h / N$. The sample looks like the population.
+* **Equal allocation:** the same number from every stratum, $n_h = n / H$ where $H$ is the number of strata. This **oversamples** the small states on purpose.
+
+With equal allocation, 161 rows of Guam stand for 292 rows, and 161 rows of Texas stand for 67,002. If we ignore this, Guam counts as much as Texas. So each row carries a **weight**, the number of population rows it stands for:
+
+$$
+w_h = \frac{N_h}{n_h},
+\qquad
+\hat{\mu} = \frac{\sum_{h=1}^{H} \sum_{i=1}^{n_h} w_h \, y_{hi}}{\sum_{h=1}^{H} \sum_{i=1}^{n_h} w_h} = \sum_{h=1}^{H} \frac{N_h}{N} \, \bar{y}_h
+$$
+
+In words: the mean of each stratum, weighted by its real share of the population. (With proportional allocation all the weights are equal, so the ordinary mean is fine.)
+
+In SQL we need the window functions of Lecture 6. Shuffle the rows inside each state, number them, and keep the first 161:
+
+```sql
+WITH numbered AS (
+  SELECT s.name AS state, d.cases,
+         row_number() OVER (PARTITION BY s.id ORDER BY random()) AS rn,   -- shuffle each state and number its rows
+         count(*)     OVER (PARTITION BY s.id)                   AS N_h   -- the size of the stratum
+    FROM daily_counts AS d
+    JOIN counties AS c ON c.id = d.county_id
+    JOIN states   AS s ON s.id = c.state_id
+), sampled AS (
+  SELECT state, cases, N_h / 161.0 AS weight                              -- each row stands for N_h / n_h rows
+    FROM numbered
+    WHERE rn <= 161                                                       -- equal allocation: n_h = 161
+)
+SELECT count(*)                                 AS n,
+       round(avg(cases))                        AS without_weights,
+       round(sum(weight * cases) / sum(weight)) AS with_weights
+  FROM sampled;
+--   n   | without_weights | with_weights
+--  8855 |            2566 |         1910       (random: yours will differ. The truth is 1952)
+```
+
+### Demo: which design is best?
+
+We draw 200 samples of about 8,847 rows with each design, and compare how much the estimates vary. The state means are for three small states (Guam is a territory, but it is one of our 55 "states") and a big one:
+
+```{r}
+#| eval: false
+library(DBI)
+con <- dbConnect(RPostgres::Postgres(), dbname = "lec04")
+pop <- dbGetQuery(con, "SELECT s.name AS state, d.cases
+                          FROM daily_counts AS d
+                          JOIN counties AS c ON c.id = d.county_id
+                          JOIN states AS s ON s.id = c.state_id")
+set.seed(52002)
+rows_of <- split(seq_len(nrow(pop)), pop$state)          # the row numbers of each state
+N_h     <- lengths(rows_of)                              # the size of each stratum
+n       <- round(0.01 * nrow(pop))                       # 8,847 rows in every design
+show    <- c("Guam", "Delaware", "Hawaii", "Texas")
+
+one_sample <- function(design) {
+  if (design == "SRS") {
+    i <- sample(nrow(pop), n)
+  } else {
+    n_h <- if (design == "proportional") round(n * N_h / sum(N_h)) else rep(round(n / 55), 55)
+    i <- unlist(Map(function(rows, k) rows[sample.int(length(rows), k)], rows_of, n_h))
+  }
+  state    <- factor(pop$state[i], levels = names(N_h))
+  mean_h   <- tapply(pop$cases[i], state, mean)          # the estimate of each state (NA if it has no rows)
+  weighted <- sum(N_h * mean_h, na.rm = TRUE) / sum(N_h)
+  c(mean_h[show], US = if (design == "SRS") mean(pop$cases[i]) else weighted,
+    US_no_weights = mean(pop$cases[i]))
+}
+designs <- c("SRS", "proportional", "equal")
+sims  <- sapply(designs, function(d) replicate(200, one_sample(d)), simplify = FALSE)
+truth <- c(tapply(pop$cases, pop$state, mean)[show], US = mean(pop$cases), US_no_weights = mean(pop$cases))
+round(cbind(truth, sapply(sims, function(s) apply(s, 1, sd, na.rm = TRUE))))       # the SD of the 200 estimates
+round(rowMeans(sims$equal))                                                        # where equal allocation is centered
+```
+
+```text
+              truth  SRS proportional equal
+Guam           2977 1754         1532   141
+Delaware       4525 1677         1493   413
+Hawaii         1734 1027         1157   272
+Texas          2390  397          428   893
+US             1952  110          116   124
+US_no_weights  1952  110          116   114
+
+         Guam      Delaware        Hawaii         Texas            US US_no_weights 
+         2985          4464          1737          2344          1949          2549 
+```
+
+* **Small states: equal allocation wins easily.** For Guam the spread falls from 1,754 to 141. (10 of the 200 SRS's had no row from Guam at all, so there was nothing to estimate.)
+* **Big states pay for it.** Texas gets 161 rows instead of 670, and its spread doubles.
+* **The whole country: almost no difference.** Stratifying reduces the variance only as much as the strata *differ from each other*. Here the differences between the states are only 4% of the variance of `cases`; the other 96% is inside the states, between big and small counties and between early and late dates. The county or the month would be better strata for this question. (That the SRS came out slightly best here is simulation noise.)
+* **The weights are not optional.** Without them, equal allocation is centered at 2,549 instead of 1,952. Its spread, 114, looks perfectly fine, so nothing warns you. This is bias, and more rows would not help.
+
+So the best design depends on the question. If you care only about the total, take an SRS or proportional allocation. If you need every small group too, oversample the small ones and use the weights.
 
 ## Standard errors at scale
 
-TODO prose. Points:
+For a mean or an OLS coefficient there is a formula for the SE. For many other estimates (a median, a ratio, the held-out error of XGBoost) there is none, or it needs assumptions we don't trust. The usual answer is the **bootstrap**: draw $n$ rows with replacement from the $n$ rows, compute the estimate again, repeat this $B$ times, and take the standard deviation of the $B$ estimates. What is the problem at big $n$?
 
-* The ordinary bootstrap resamples $n$ rows $B$ times, which is $B$ times the work of one fit on all the data: hopeless at big $n$.
-* **Subsampling** ($m$ out of $n$ without replacement, with a $\sqrt{m/n}$ rescaling) and the **bag of little bootstraps** (Kleiner et al. 2014): bootstrap on small subsets, rescaled to size $n$, then average. Every piece is small and independent, so it runs in parallel (a Slurm job array, Lecture 12).
 
-TODO: BLB for the mean or an OLS coefficient on the simulated million rows, against the formula SE.
+
+
+
+It costs $B$ fits on $n$ rows each. If one fit takes an hour, $B = 100$ takes four days. Two ways out:
+
+**Subsampling.** Draw only $m \ll n$ rows, *without* replacement, compute the estimate, and repeat $B$ times. The SD of these estimates is the SE for a sample of size $m$, which is too big. But we know that the SE shrinks like $1/\sqrt{n}$, so we can rescale it:
+
+$$
+\widehat{SE}_n = \sqrt{\frac{m}{n}} \cdot SD\left( \hat{\theta}_m^{(1)}, \ldots, \hat{\theta}_m^{(B)} \right)
+$$
+
+The weak point is that we must know the rate. It is $1/\sqrt{n}$ for most of what we do, but not for everything (e.g. not for a maximum).
+
+**The bag of little bootstraps** (BLB; Kleiner, Talwalkar, Sarkar and Jordan, 2014) needs no rescaling:
+
+1. Draw $s$ small subsets of $m$ rows each, without replacement (e.g. $s = 10$).
+2. Inside each subset, do a bootstrap: draw $n$ rows, the *full* size, with replacement from its $m$ rows. Do this $r$ times and take the SD of the $r$ estimates.
+3. Average the $s$ SD's.
+
+Doesn't step 2 bring back the $n$ rows? No, and this is the trick: only $m$ of them are *different*. So we don't copy rows. We only count how many times each of the $m$ rows was drawn, and use the counts as weights in the fit. Each fit costs as much as one on $m$ rows. And since the subsets have nothing to do with each other, each one can go to a different core or a different machine (a Slurm job array, Lecture 12).
+
+Let's compare them on the slope of an OLS with a million rows. Here we do have a formula, so we can check the answers:
+
+```{r}
+#| eval: false
+set.seed(52002)
+n <- 1e6
+X <- cbind(1, rnorm(n), rnorm(n))
+y <- c(X %*% c(1, 2, 0.5)) + rnorm(n, sd = 3)
+ols <- function(X, y, w = rep(1, length(y))) solve(crossprod(X, w * X), crossprod(X, w * y))[2]   # w = the weights
+m <- 10000
+
+t_formula <- system.time({
+  XtX <- crossprod(X)
+  b   <- solve(XtX, crossprod(X, y))
+  se_formula <- sqrt(sum((y - X %*% b)^2) / (n - 3) * solve(XtX)[2, 2])
+})
+t_boot <- system.time(                                   # the ordinary bootstrap: 100 fits on n rows
+  boot <- replicate(100, { i <- sample(n, replace = TRUE); ols(X[i, ], y[i]) }))
+t_sub <- system.time(                                    # subsampling: 100 fits on m rows
+  sub <- replicate(100, { i <- sample(n, m); ols(X[i, ], y[i]) }))
+t_blb <- system.time({                                   # BLB: 10 subsets, 100 bootstraps in each
+  subsets <- matrix(sample(n, 10 * m), nrow = m)
+  se_each <- apply(subsets, 2, function(i) {
+    X_i <- X[i, ]; y_i <- y[i]
+    sd(replicate(100, ols(X_i, y_i, w = rmultinom(1, n, rep(1, m))[, 1])))     # the counts add up to n
+  })
+})
+data.frame(method  = c("formula", "bootstrap", "subsampling", "BLB"),
+           se      = round(c(se_formula, sd(boot), sqrt(m / n) * sd(sub), mean(se_each)), 5),
+           seconds = round(c(t_formula[["elapsed"]], t_boot[["elapsed"]], t_sub[["elapsed"]], t_blb[["elapsed"]]), 2))
+```
+
+```text
+      method      se seconds
+     formula 0.00300    0.04
+   bootstrap 0.00309    9.66
+ subsampling 0.00315    0.18
+         BLB 0.00302    1.25
+```
+
+* **All four agree**, to within about 5%. (An SD that is computed from 100 repetitions is itself only accurate to about 7%.)
+* **The bootstrap is by far the slowest**, and it is the only one of the three whose fits grow with $n$.
+* **BLB did 1,000 fits and still took an eighth of the bootstrap's time**, and it touched only 100,000 different rows, 10% of the data.
+* **The formula wins when there is one.** Use the others when there is none.
+
+One warning: all of these draw *rows*, as if the rows were independent. In our data they often are not: orders of the same customer resemble each other (Lecture 9), and so do the days of the same county. Then all four give an SE that is too small. The fix is to draw whole customers or whole counties instead of rows.
 
 ## Huge $n$: statistical vs practical significance
 
-TODO prose. Points:
+A p-value answers one question: could the true effect be *exactly* zero? What happens to the p-values as $n$ goes to infinity?
 
-* With $n = 10^7$ almost every coefficient is "significant": a p-value measures whether an effect is exactly zero, and with enough data nothing is exactly zero.
-* Report **effect sizes** and confidence intervals, and ask whether the effect matters in the units of the problem.
-* TODO: a simulated example with a tiny true effect (e.g. slope 0.001 on a feature with SD 1) that gives $p < 10^{-10}$ at $n = 10^8$ but changes no prediction or decision.
+
+
+
+
+In the real world almost nothing is exactly zero, and the SE goes to zero as $n$ grows. So sooner or later **everything becomes "significant"**.
+
+Let's see it with a slope that is real but of no importance: when $x$ goes up by one standard deviation, $y$ goes up by 0.001 of its own standard deviation. We go up to $n = 10^8$ rows. They would take 1.6 GB, but we know from Lecture 9 that OLS can be streamed, and with one feature we need to keep only six numbers:
+
+```{r}
+#| eval: false
+set.seed(52002)
+chunk <- 1e6
+sums <- c(n = 0, x = 0, y = 0, xx = 0, xy = 0, yy = 0)          # all that we keep in memory
+report <- function(s) {
+  Sxx <- s[["xx"]] - s[["x"]]^2 / s[["n"]]
+  Sxy <- s[["xy"]] - s[["x"]] * s[["y"]] / s[["n"]]
+  Syy <- s[["yy"]] - s[["y"]]^2 / s[["n"]]
+  b   <- Sxy / Sxx
+  se  <- sqrt((Syy - b * Sxy) / (s[["n"]] - 2) / Sxx)
+  data.frame(n = s[["n"]], b = b, se = se, p_value = 2 * pnorm(-abs(b / se)), R2 = b * Sxy / Syy)
+}
+for (k in 1:100) {                                               # 100 chunks of a million rows, about 10 seconds
+  x <- rnorm(chunk)
+  y <- 0.001 * x + rnorm(chunk)                                  # the true slope is 0.001, not 0
+  sums <- sums + c(chunk, sum(x), sum(y), sum(x^2), sum(x * y), sum(y^2))
+  if (k %in% c(1, 10, 100)) print(report(sums), digits = 3, row.names = FALSE)
+}
+```
+
+```text
+     n       b       se p_value       R2
+ 1e+06 0.00216 0.000999  0.0306 4.67e-06
+     n       b       se  p_value       R2
+ 1e+07 0.00108 0.000316 0.000647 1.16e-06
+     n       b    se  p_value       R2
+ 1e+08 0.00104 1e-04 2.18e-25 1.08e-06
+```
+
+With $10^8$ rows the p-value is $2 \times 10^{-25}$. In most papers this would be called "highly significant". But look at $R^2$: $x$ explains about one *millionth* of the variance of $y$. No prediction gets better and no decision changes. The p-value tells us that the effect is not zero, and it says nothing about whether it is big.
+
+Note also the first line: with a million rows the slope is "significant" at 5%, but the estimate is twice the truth. When the effect is tiny compared to its SE, the estimates that pass the 5% line are mostly the ones that came out too big.
+
+So with big data:
+
+* **Report the size of the effect with a confidence interval**, in the units of the problem: "0.0010 $\pm$ 0.0002 standard deviations of $y$", not "$p < 0.001$".
+* **Ask whether it matters** before you look at the p-value. How many pounds, how many days, how many patients? Which decision would change?
+* **Remember the bias.** With an SE this small, a small bias (a missing feature, a measurement error) is easily many SE's big. Then a tiny p-value may tell you only that your model is not perfect, and you knew that already.
 
 ## Not covered in the sampling unit
 
