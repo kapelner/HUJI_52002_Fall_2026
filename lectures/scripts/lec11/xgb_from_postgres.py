@@ -37,7 +37,7 @@ class PostgresBatches(xgb.DataIter):
         return False
 
 
-conn = adbc.connect("postgresql:///lec10?host=/var/run/postgresql")
+conn = adbc.connect("postgresql:///lec11?host=/var/run/postgresql")
 with conn.cursor() as cur:                 # all passes must see the same rows, even if someone inserts meanwhile
     cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
 

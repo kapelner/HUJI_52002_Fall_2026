@@ -203,7 +203,7 @@ SELECT *
   WHERE abs(hashtext(county_id::text)::bigint) % 100 = 0;   -- ::bigint first: abs() of the smallest int4 overflows
 ```
 
-This connects to the sampling unit of Lecture 10: sampling by a hashed *unit* (county, customer, user) keeps every row of a sampled unit, which is cluster sampling.
+This connects to the sampling unit of Lecture 11: sampling by a hashed *unit* (county, customer, user) keeps every row of a sampled unit, which is cluster sampling.
 
 ## Cluster samples by hashing
 

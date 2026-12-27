@@ -1,6 +1,6 @@
 # Fit ONE model in a fresh process, so that its peak RAM can be measured from outside:
 #   /usr/bin/time -f "%M KB peak" Rscript fit_once.R <none|rf|xgb> <n>
-# "none" only simulates the data: the baseline to subtract. Same data and settings as the demo of Lecture 10.
+# "none" only simulates the data: the baseline to subtract. Same data and settings as the demo of Lecture 11.
 suppressMessages({library(ranger); library(xgboost)})
 args <- commandArgs(trailingOnly = TRUE)
 method <- args[1]; n <- as.numeric(args[2]); threads <- 4; B <- 300; p <- 20

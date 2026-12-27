@@ -1,6 +1,6 @@
 # Fit ONE model in a fresh process, so that its peak RAM can be measured from outside:
 #   /usr/bin/time -f "%M KB peak" python3 fit_once.py <none|rf|xgb> <n>
-# "none" only simulates the data: the baseline to subtract. Same data and settings as the demo of Lecture 10.
+# "none" only simulates the data: the baseline to subtract. Same data and settings as the demo of Lecture 11.
 import sys, time
 import numpy as np
 import xgboost as xgb

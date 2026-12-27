@@ -1,5 +1,5 @@
--- the data of the Lecture 10 demo, simulated inside Postgres: 10 million rows, 20 features (about 2 GB on disk)
---   createdb lec10 && psql lec10 -f big_table.sql
+-- the data of the Lecture 11 demo, simulated inside Postgres: 10 million rows, 20 features (about 2 GB on disk)
+--   createdb lec11 && psql lec11 -f big_table.sql
 SELECT setseed(0.52002);
 CREATE UNLOGGED TABLE big AS                              -- UNLOGGED: no crash protection, but faster to fill
   SELECT id,
