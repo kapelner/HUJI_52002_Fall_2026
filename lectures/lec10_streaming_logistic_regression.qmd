@@ -1,5 +1,5 @@
 ---
-title: "Lecture 10: Streaming Logistic Regression"
+title: "Lecture 10: Streaming Logistic Regression, Trees, XGBoost and Sampling"
 subtitle: "Big Data Algorithms"
 format:
   html:
@@ -81,9 +81,9 @@ Let's simplify by moving everything without $\mathbf{w}$ to the left side and ev
 
 $$
 \begin{aligned}
-\sum_{i=1}^{n} \mathbf{x}_i^\top y_i - \sum_{i=1}^{n} \mathbf{x}_i^\top \frac{1}{1 + e^{-\mathbf{w} \cdot \mathbf{x}_i}} &= \mathbf{0}_{p+1} \\
-\sum_{i=1}^{n} \mathbf{x}_i^\top y_i &= \sum_{i=1}^{n} \frac{\mathbf{x}_i^\top}{1 + e^{-\mathbf{w} \cdot \mathbf{x}_i}} \\
-\mathbf{X}^\top \mathbf{y} &= \frac{\mathbf{x}_1^\top}{1 + e^{-\mathbf{w} \cdot \mathbf{x}_1}} + \frac{\mathbf{x}_2^\top}{1 + e^{-\mathbf{w} \cdot \mathbf{x}_2}} + \ldots + \frac{\mathbf{x}_n^\top}{1 + e^{-\mathbf{w} \cdot \mathbf{x}_n}}
+\sum_{i=1}^{n} \mathbf{x}_i^\top y_i - \sum_{i=1}^{n} \frac{1}{1 + e^{-\mathbf{w} \cdot \mathbf{x}_i}} \mathbf{x}_i^\top  &= \mathbf{0}_{p+1} \\
+\sum_{i=1}^{n} \mathbf{x}_i^\top y_i &= \sum_{i=1}^{n} \frac{1}{1 + e^{-\mathbf{w} \cdot \mathbf{x}_i}} \mathbf{x}_i^\top \\
+\mathbf{X}^\top \mathbf{y} &= \frac{1}{1 + e^{-\mathbf{w} \cdot \mathbf{x}_1}} \mathbf{x}_1^\top + \frac{1}{1 + e^{-\mathbf{w} \cdot \mathbf{x}_2}} \mathbf{x}_2^\top + \ldots + \frac{1}{1 + e^{-\mathbf{w} \cdot \mathbf{x}_n}} \mathbf{x}_n^\top
 \end{aligned}
 $$
 
@@ -108,11 +108,11 @@ $$
 = \mathbf{x}_i^\top \left( y_i - \frac{1}{1 + e^{-\mathbf{w} \cdot \mathbf{x}_i}} \right)
 $$
 
-**Step 2: the second derivative.** Differentiate once more with respect to $\mathbf{w}$. The $y_i$ term does not contain $\mathbf{w}$ and vanishes. For the fraction we use the quotient rule, and then the chain rule: the derivative of $e^{\mathbf{w} \cdot \mathbf{x}_i}$ with respect to $\mathbf{w}$ is $e^{\mathbf{w} \cdot \mathbf{x}_i} \, \mathbf{x}_i$.
+**Step 2: the second derivative.** The first derivative is a column, with one entry per $w_j$. To get a matrix, we differentiate each entry with respect to every $w_k$ and lay the results out *across*, as a row. We write this as $\partial / \partial \mathbf{w}^\top$, so here the derivative of $\mathbf{w} \cdot \mathbf{x}_i$ is the row $\mathbf{x}_i$, not the column $\mathbf{x}_i^\top$. The $y_i$ term does not contain $\mathbf{w}$ and vanishes. For the fraction we use the quotient rule, and then the chain rule: the derivative of $e^{\mathbf{w} \cdot \mathbf{x}_i}$ with respect to $\mathbf{w}^\top$ is $e^{\mathbf{w} \cdot \mathbf{x}_i} \, \mathbf{x}_i$.
 
 $$
 \begin{aligned}
-\frac{\partial}{\partial \mathbf{w}} \left[ \frac{e^{\mathbf{w} \cdot \mathbf{x}_i}}{1 + e^{\mathbf{w} \cdot \mathbf{x}_i}} \right]
+\frac{\partial}{\partial \mathbf{w}^\top} \left[ \frac{e^{\mathbf{w} \cdot \mathbf{x}_i}}{1 + e^{\mathbf{w} \cdot \mathbf{x}_i}} \right]
   &= \frac{e^{\mathbf{w} \cdot \mathbf{x}_i} \left( 1 + e^{\mathbf{w} \cdot \mathbf{x}_i} \right) - e^{\mathbf{w} \cdot \mathbf{x}_i} \, e^{\mathbf{w} \cdot \mathbf{x}_i}}{\left( 1 + e^{\mathbf{w} \cdot \mathbf{x}_i} \right)^2} \, \mathbf{x}_i \\
   &= \frac{e^{\mathbf{w} \cdot \mathbf{x}_i} + e^{2 \mathbf{w} \cdot \mathbf{x}_i} - e^{2 \mathbf{w} \cdot \mathbf{x}_i}}{\left( 1 + e^{\mathbf{w} \cdot \mathbf{x}_i} \right)^2} \, \mathbf{x}_i \\
   &= \frac{e^{\mathbf{w} \cdot \mathbf{x}_i}}{\left( 1 + e^{\mathbf{w} \cdot \mathbf{x}_i} \right)^2} \, \mathbf{x}_i
@@ -123,14 +123,16 @@ Now differentiate the whole first derivative of Step 1, putting this result in f
 
 $$
 \begin{aligned}
-\mathbf{H} &= \frac{\partial}{\partial \mathbf{w}} \sum_{i=1}^{n} \mathbf{x}_i^\top \left( y_i - \frac{e^{\mathbf{w} \cdot \mathbf{x}_i}}{1 + e^{\mathbf{w} \cdot \mathbf{x}_i}} \right) \\
-           &= \sum_{i=1}^{n} \mathbf{x}_i^\top \left( \frac{\partial}{\partial \mathbf{w}} \left[ y_i \right] - \frac{\partial}{\partial \mathbf{w}} \left[ \frac{e^{\mathbf{w} \cdot \mathbf{x}_i}}{1 + e^{\mathbf{w} \cdot \mathbf{x}_i}} \right] \right) \\
+\mathbf{H} &= \frac{\partial}{\partial \mathbf{w}^\top} \sum_{i=1}^{n} \mathbf{x}_i^\top \left( y_i - \frac{e^{\mathbf{w} \cdot \mathbf{x}_i}}{1 + e^{\mathbf{w} \cdot \mathbf{x}_i}} \right) \\
+           &= \sum_{i=1}^{n} \mathbf{x}_i^\top \left( \frac{\partial}{\partial \mathbf{w}^\top} \left[ y_i \right] - \frac{\partial}{\partial \mathbf{w}^\top} \left[ \frac{e^{\mathbf{w} \cdot \mathbf{x}_i}}{1 + e^{\mathbf{w} \cdot \mathbf{x}_i}} \right] \right) \\
            &= \sum_{i=1}^{n} \mathbf{x}_i^\top \left( \mathbf{0}_{p+1}^\top - \frac{e^{\mathbf{w} \cdot \mathbf{x}_i}}{\left( 1 + e^{\mathbf{w} \cdot \mathbf{x}_i} \right)^2} \, \mathbf{x}_i \right) \\
            &= -\sum_{i=1}^{n} \frac{e^{\mathbf{w} \cdot \mathbf{x}_i}}{\left( 1 + e^{\mathbf{w} \cdot \mathbf{x}_i} \right)^2} \, \mathbf{x}_i^\top \mathbf{x}_i
 \end{aligned}
 $$
 
 In the second line, $\mathbf{x}_i^\top$ stays in front because it does not contain $\mathbf{w}$. In the last line, the fraction is a single number, so it can move to the front of $\mathbf{x}_i^\top \mathbf{x}_i$, and the minus sign comes out of the sum.
+
+Note: $\mathbf{x}_i^\top \mathbf{x}_i$ is an **outer product** of size $(p+1) \times (p+1)$.
 
 Now we show the Hessian is negative semidefinite everywhere
 
@@ -149,7 +151,25 @@ Two remarks:
 * **When is the maximum unique?** The expression above is exactly 0 only if $\mathbf{x}_i \mathbf{v} = 0$ for every row, i.e. $\mathbf{X} \mathbf{v} = \mathbf{0}_n$. If the columns of $\mathbf{X}$ are linearly independent (the same condition OLS needs for $\mathbf{X}^\top \mathbf{X}$ to be invertible), that only happens for $\mathbf{v} = \mathbf{0}_{p+1}$. Then the function is *strictly* concave, and a strictly concave function has at most one maximum.
 * **When is there no maximum at all?** This is the "unusual data sets" above. If some $\mathbf{w}$ separates the data perfectly ($\mathbf{w} \cdot \mathbf{x}_i > 0$ for every row with $y_i = 1$ and $< 0$ for every row with $y_i = 0$), then multiplying that $\mathbf{w}$ by a bigger and bigger number keeps increasing the probability of the data, and the hill has no top. This is called **perfect separation**, and `glm` warns about it ("fitted probabilities numerically 0 or 1 occurred").
 
-We just cannot write it as a formula. We have to *search* for it numerically, starting from a guess and improving it step by step. This is the world of convex optimization. There are many such algorithms used in practice:
+  We cannot see this in the Hessian, which does not contain the $y_i$'s at all. The Hessian only tells us the *shape*: the function curves downward everywhere, so there is *at most* one top. But curving downward everywhere does not guarantee a top.
+
+  Whether there is a top is decided by the *first* derivative, which does contain the $y_i$'s: is it the zero vector anywhere? Let $\mathbf{w}_s$ be a vector that separates the data. Stand at any $\mathbf{w}$ and walk in the direction of $\mathbf{w}_s$. After walking for a time $c$ we are at $\mathbf{w} + c \, \mathbf{w}_s$, so the height $\ell(\mathbf{w} + c \, \mathbf{w}_s)$ is a function of the single number $c$. Its slope at the start, $c = 0$, is called the **directional derivative**. Each $w_j$ moves at the rate $w_{s,j}$, so the chain rule adds up the contributions of all the coordinates:
+
+  $$
+  \left. \frac{d}{dc} \, \ell(\mathbf{w} + c \, \mathbf{w}_s) \right|_{c=0}
+  = \sum_{j=0}^{p} \underbrace{w_{s,j}}_{\text{how fast } w_j \text{ moves}} \cdot \underbrace{\frac{\partial \ell}{\partial w_j}(\mathbf{w})}_{\text{slope of } \ell \text{ in } w_j}
+  = \mathbf{w}_s^\top \, \ell'(\mathbf{w})
+  $$
+
+  This is a row times a column, so it is a scalar, as a slope should be. If $\ell'(\mathbf{w})$ were the zero vector, this slope would be 0 in *every* direction. But plug in the first derivative from Step 1, summed over the rows:
+
+  $$
+  \mathbf{w}_s^\top \, \ell'(\mathbf{w}) = \sum_{i=1}^{n} (\mathbf{w}_s \cdot \mathbf{x}_i) \left( y_i - \frac{1}{1 + e^{-\mathbf{w} \cdot \mathbf{x}_i}} \right)
+  $$
+
+  The fraction is a probability strictly between 0 and 1. So if $y_i = 1$, both factors are positive, and if $y_i = 0$, both are negative. Either way every term is positive, and so is the sum. Thus $\ell'(\mathbf{w})$ is never the zero vector: wherever we stand, we can still climb by walking in the direction of $\mathbf{w}_s$.
+
+Returning to computing the $b$ vector. There is no closed form solution. We have to *search* for it numerically, starting from a guess and improving it step by step. This is the world of convex optimization. There are many such algorithms used in practice:
 
 * **Gradient ascent** (called gradient *descent* when minimizing). The first derivative is a vector that points uphill, so take a small step in its direction and repeat. Each step is cheap: one pass over the rows and no matrix to invert. But it needs many steps, and you must choose the step size.
 * **Newton's method.** Also uses the second derivative (the Hessian $\mathbf{H}$ above) to know how the slope is changing, so it can jump almost straight to the top: usually fewer than 10 steps. Each step costs about as much as one OLS fit, since it builds and solves a $(p+1) \times (p+1)$ system. For logistic regression it is also known as **iteratively reweighted least squares (IRLS)**, because each step is a weighted OLS. This is what R's `glm` uses, and we will use it below.
@@ -181,9 +201,17 @@ $$|w^{(t+1)} - w^{(t)}| < \epsilon.$$
 
 The last guess is returned as our approximate answer. Since the jumps shrink so fast near the top, once a jump is smaller than $\epsilon$ the guess is in practice within $\epsilon$ of the true maximum (usually much closer).
 
-**In $p + 1$ dimensions** it is the same, with the vector of first derivatives $\ell'(\mathbf{w})$ in place of the slope and the Hessian matrix $\mathbf{H}(\mathbf{w})$ in place of the curvature. Dividing by the curvature becomes multiplying by the inverse of the Hessian:
+**In $p + 1$ dimensions** it is the same, with the vector of first derivatives $\ell'(\mathbf{w})$ in place of the slope and the Hessian matrix $\mathbf{H}(\mathbf{w})$ in place of the curvature. The second-order Taylor approximation around $\mathbf{w}^{(t)}$ is now
 
 $$
+\ell(\mathbf{w}) \approx \ell(\mathbf{w}^{(t)}) + \ell'(\mathbf{w}^{(t)})^\top (\mathbf{w} - \mathbf{w}^{(t)}) + \frac{1}{2} (\mathbf{w} - \mathbf{w}^{(t)})^\top \, \mathbf{H}(\mathbf{w}^{(t)}) \, (\mathbf{w} - \mathbf{w}^{(t)})
+$$
+
+Every term is still a scalar. Again we set the derivative of the right side with respect to $\mathbf{w}$ to zero (now the zero vector) and solve. Dividing by the curvature becomes multiplying by the inverse of the Hessian:
+
+$$
+\ell'(\mathbf{w}^{(t)}) + \mathbf{H}(\mathbf{w}^{(t)}) \, (\mathbf{w} - \mathbf{w}^{(t)}) = \mathbf{0}_{p+1}
+\quad \Rightarrow \quad
 \mathbf{w}^{(t+1)} := \mathbf{w}^{(t)} - \mathbf{H}(\mathbf{w}^{(t)})^{-1} \, \ell'(\mathbf{w}^{(t)})
 $$
 
@@ -211,6 +239,14 @@ A few things to notice:
 
 * **It looks like OLS.** Compare the step with $\mathbf{b} = (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top \mathbf{y}$: the inverse of a sum of $\mathbf{x}_i^\top \mathbf{x}_i$'s (here each with a weight in front) times a sum of $\mathbf{x}_i^\top$'s times something about $y_i$. So each step costs about the same as one OLS fit: $O(np^2)$ to build the sums and $O(p^3)$ to solve.
 * **It needs just a few steps.** Near the top, each step roughly doubles the number of correct digits. On the retail data of the demo below, starting from $\mathbf{0}$, the six steps changed the coefficients by at most 0.49, then 0.24, then 0.046, then 0.0019, then 0.0000034, then 0.00000000001.
+* **The total runtime.** Call the number of steps $T$. Every step rebuilds the sums from all $n$ rows and solves again, so the total is
+
+  $$
+  O\left( T (np^2 + p^3) \right), \quad \text{and when } n \gg p \text{, } \; O(T n p^2)
+  $$
+
+  Usually $T$ is about 5 to 10 and it hardly depends on $n$ or $p$, so a logistic regression costs roughly as much as 5 to 10 OLS fits. ($T$ is larger when the data are almost separated or when one of the two responses is very rare.) A constant like 10 would normally be dropped from the big-O, but we keep the $T$ because it is also the number of full passes over the rows: OLS needs one pass, and here we need $T$.
+* **The memory.** With all the rows in RAM it is $O(np)$ for $\mathbf{X}$, just like OLS. The Hessian adds $O(p^2)$, which is no more than that because $n \ge p + 1$. The $T$ does not appear here: time adds up over the steps, but each step overwrites the sums of the previous one, so the memory is reused. And since both sums are over the rows, we could also read the table in chunks of $m$ rows and add them up, which needs only $O(mp + p^2)$ and gives the same $\mathbf{b}$ just like the memory trick in OLS.
 * **It always works here.** Because $\ell$ is concave, every parabola opens downward and has a top, and the jumps lead to the one maximum (except under perfect separation, where there is none).
 
 Once the algorithm is run and returns the $b$ vector, the fitted model is then simply
@@ -219,7 +255,7 @@ $$
 g_\mu(\mathbf{x}) = \frac{1}{1 + e^{-\mathbf{b} \cdot \mathbf{x}}}.
 $$
 
-which is our estimated probability of $Y=1$ at any $x_1, ..., x_p$ unit so it allows for prediction. Just like in OLS, the $b$ vector are estimates for the $\beta$ vector and there is then inference with standard errors, confidence intervals and p-values for hypothesis tests. Since this entire exercise was maximizing the log-likelihood, the $b$ vector is a MLE! And so you get asymptotic normality, hence asymptotically valid confidence intervals and p-values.
+which is our estimated $P(Y=1 | x_1, ..., x_p)$. Just like in OLS, the $b$ vector are estimates for the $\beta$ vector and there is then inference with standard errors, confidence intervals and p-values for hypothesis tests. Since this entire exercise was maximizing the log-likelihood, the $b$ vector is a MLE! And so you get asymptotic normality, hence asymptotically valid confidence intervals and p-values.
 
 So this went from an "introduction" to a somewhat comprehensive treatment of logistic regression! But now let's get to the content of this class.
 
@@ -234,13 +270,13 @@ $$
 \end{aligned}
 $$
 
-do not contain $\mathbf{w}$. We add each row to them once and never look at the row again. Now look at the first derivative we set to zero for logistic regression, split the same way:
+do not contain $\mathbf{w}$. We add each row to them once and never look at the row again. Now look at the log likelihood terms for logistic regression, split the same way:
 
 $$
-\underbrace{\sum_{i=1}^{n} \mathbf{x}_i^\top \left( y_i - \frac{1}{1 + e^{-\mathbf{w} \cdot \mathbf{x}_i}} \right)}_{\text{the } n \text{ old rows}} + \underbrace{\sum_{i=n+1}^{n+m} \mathbf{x}_i^\top \left( y_i - \frac{1}{1 + e^{-\mathbf{w} \cdot \mathbf{x}_i}} \right)}_{\text{the } m \text{ new rows}}
+\ell(\mathbf{w}) = \underbrace{\sum_{i=1}^{n} \mathbf{x}_i^\top \left( y_i - \frac{1}{1 + e^{-\mathbf{w} \cdot \mathbf{x}_i}} \right)}_{\text{the } n \text{ old rows}} + \underbrace{\sum_{i=n+1}^{n+m} \mathbf{x}_i^\top \left( y_i - \frac{1}{1 + e^{-\mathbf{w} \cdot \mathbf{x}_i}} \right)}_{\text{the } m \text{ new rows}}
 $$
 
-The $\mathbf{w}$ is inside every term. Each time a search algorithm tries a new $\mathbf{w}$, every term changes, and so every row must be read again. Newton's method on a million rows needs about 5 to 7 tries, i.e. 5 to 7 full passes over the table. We could read each pass in chunks, which solves the memory problem, but it does not save much: when three new rows arrive tomorrow, we need another 5 to 7 passes over *all* the rows. We want what we had for OLS: read each row once, keep a small summary, and update the estimate from the new rows alone.
+The $\mathbf{w}$ is inside every term which we have to argmax. So, each time a search algorithm tries a new $\mathbf{w}$, every term changes, and so every row must be read again. Newton's method on a million rows needs about 5 to 7 tries, i.e. 5 to 7 full passes over the table. We could read each pass in chunks, which solves the memory problem, but it does not save much: when three new rows arrive tomorrow, we need another 5 to 7 passes over *all* the rows. We want what we had for OLS: read each row once, keep a small summary, and update the estimate from the new rows alone.
 
 ## The idea: a Taylor approximation of the old rows
 
@@ -273,19 +309,19 @@ $$
 \mathbf{b}_{\text{old}} := \argmax{\{\ell_{\text{old}}(\mathbf{w})\}} ~~\Rightarrow ~~\ell'_{\text{old}}(\mathbf{b}_{\text{old}}) = \mathbf{0}_{p+1}
 $$
 
-3. The third term needs only the Hessian of the old rows at $\mathbf{b}_{\text{old}}$, which we computed above. It is easier to work with its negative, which we call $\mathbf{J}$:
+3. The third term needs only the Hessian of the old rows at $\mathbf{b}_{\text{old}}$, whose formula we computed above:
 
 $$
-\mathbf{J}_{\text{old}} := -\mathbf{H}_{\text{old}} = \sum_{i=1}^{n} \frac{e^{\mathbf{b}_{\text{old}} \cdot \mathbf{x}_i}}{\left( 1 + e^{\mathbf{b}_{\text{old}} \cdot \mathbf{x}_i} \right)^2} \, \mathbf{x}_i^\top \mathbf{x}_i
+\mathbf{H}_{\text{old}} := \mathbf{H}(\mathbf{b}_{\text{old}}) = -\sum_{i=1}^{n} \frac{e^{\mathbf{b}_{\text{old}} \cdot \mathbf{x}_i}}{\left( 1 + e^{\mathbf{b}_{\text{old}} \cdot \mathbf{x}_i} \right)^2} \, \mathbf{x}_i^\top \mathbf{x}_i
 $$
 
-This is a $(p+1) \times (p+1)$ matrix of numbers, a weighted version of $\mathbf{X}^\top \mathbf{X}$. So all $n$ old rows are summarized by one vector and one matrix, $\mathbf{b}_{\text{old}}$ and $\mathbf{J}_{\text{old}}$ which both can be cached, and the new estimate is
+This is a $(p+1) \times (p+1)$ matrix of numbers, minus a weighted version of $\mathbf{X}^\top \mathbf{X}$. So all $n$ old rows are summarized by one vector and one matrix, $\mathbf{b}_{\text{old}}$ and $\mathbf{H}_{\text{old}}$ which both can be cached, and the new estimate is
 
 $$
-\mathbf{b}_{\text{new}} := \underset{\mathbf{w} \in \mathbb{R}^{p+1}}{\arg\max} \left\{ -\frac{1}{2} (\mathbf{w} - \mathbf{b}_{\text{old}})^\top \mathbf{J}_{\text{old}} \, (\mathbf{w} - \mathbf{b}_{\text{old}}) + \ell_{\text{new}}(\mathbf{w}) \right\}
+\mathbf{b}_{\text{new}} := \underset{\mathbf{w} \in \mathbb{R}^{p+1}}{\arg\max} \left\{ \frac{1}{2} (\mathbf{w} - \mathbf{b}_{\text{old}})^\top \mathbf{H}_{\text{old}} \, (\mathbf{w} - \mathbf{b}_{\text{old}}) + \ell_{\text{new}}(\mathbf{w}) \right\}
 $$
 
-Read it as a compromise. The first term is a hill with its top at $\mathbf{b}_{\text{old}}$: it pulls $\mathbf{w}$ toward the old estimate, and it pulls harder the more old rows there were (a bigger $\mathbf{J}_{\text{old}}$). The second term pulls $\mathbf{w}$ toward whatever fits the new rows.
+Read it as a compromise. The first term is a hill with its top at $\mathbf{b}_{\text{old}}$: it pulls $\mathbf{w}$ toward the old estimate, and it pulls harder the more old rows there were (each old row makes $\mathbf{H}_{\text{old}}$ more negative, so the hill is steeper). The second term pulls $\mathbf{w}$ toward whatever fits the new rows.
 
 ## Solving it with only the new rows
 
@@ -294,29 +330,26 @@ There is still no closed-form solution, since $\mathbf{w}$ is still inside the e
 Call the function inside the braces above $\tilde{\ell}(\mathbf{w})$ (the tilde is a reminder that its old part is an approximation):
 
 $$
-\tilde{\ell}(\mathbf{w}) := -\frac{1}{2} (\mathbf{w} - \mathbf{b}_{\text{old}})^\top \mathbf{J}_{\text{old}} \, (\mathbf{w} - \mathbf{b}_{\text{old}}) + \ell_{\text{new}}(\mathbf{w})
+\tilde{\ell}(\mathbf{w}) := \frac{1}{2} (\mathbf{w} - \mathbf{b}_{\text{old}})^\top \mathbf{H}_{\text{old}} \, (\mathbf{w} - \mathbf{b}_{\text{old}}) + \ell_{\text{new}}(\mathbf{w})
 $$
 
 As in the previous section, the Newton step needs its first derivative and its Hessian.
 
-**Step 1: the first derivative.** The first piece is a parabola in $\mathbf{w}$. In one dimension, the derivative of $-\frac{1}{2} J (w - b)^2$ is $-J (w - b) = J (b - w)$, and with vectors and a symmetric matrix it is the same. For the second piece we can just use what we computed above: $\ell'_{\text{new}}(\mathbf{w})$ is the same first derivative, with the sum running over the new rows only.
+**Step 1: the first derivative.** The first piece is a parabola in $\mathbf{w}$. In one dimension, the derivative of $\frac{1}{2} h (w - b)^2$ is $h (w - b)$, and with vectors and a symmetric matrix it is the same. For the second piece we can just use what we computed above: $\ell'_{\text{new}}(\mathbf{w})$ is the same first derivative, with the sum running over the new rows only.
 
 $$
 \begin{aligned}
-\tilde{\ell}'(\mathbf{w}) &= \frac{\partial}{\partial \mathbf{w}} \left[ -\frac{1}{2} (\mathbf{w} - \mathbf{b}_{\text{old}})^\top \mathbf{J}_{\text{old}} \, (\mathbf{w} - \mathbf{b}_{\text{old}}) \right] + \frac{\partial}{\partial \mathbf{w}} \left[ \ell_{\text{new}}(\mathbf{w}) \right] \\
-                         &= -\mathbf{J}_{\text{old}} \, (\mathbf{w} - \mathbf{b}_{\text{old}}) + \ell'_{\text{new}}(\mathbf{w}) \\
-                         &= \mathbf{J}_{\text{old}} \, (\mathbf{b}_{\text{old}} - \mathbf{w}) + \ell'_{\text{new}}(\mathbf{w})
+\tilde{\ell}'(\mathbf{w}) &= \frac{\partial}{\partial \mathbf{w}} \left[ \frac{1}{2} (\mathbf{w} - \mathbf{b}_{\text{old}})^\top \mathbf{H}_{\text{old}} \, (\mathbf{w} - \mathbf{b}_{\text{old}}) \right] + \frac{\partial}{\partial \mathbf{w}} \left[ \ell_{\text{new}}(\mathbf{w}) \right] \\
+                         &= \mathbf{H}_{\text{old}} \, (\mathbf{w} - \mathbf{b}_{\text{old}}) + \ell'_{\text{new}}(\mathbf{w})
 \end{aligned}
 $$
 
-**Step 2: the second derivative.** Differentiate once more. In the first piece, $\mathbf{J}_{\text{old}} \, \mathbf{b}_{\text{old}}$ does not contain $\mathbf{w}$ and vanishes, and $-\mathbf{J}_{\text{old}} \, \mathbf{w}$ leaves $-\mathbf{J}_{\text{old}}$. For the second piece we again use what we computed above: $\mathbf{H}_{\text{new}}(\mathbf{w})$ is the same Hessian, with the sum running over the new rows only. As we did for the old rows, we call its negative $\mathbf{J}_{\text{new}}(\mathbf{w}) := -\mathbf{H}_{\text{new}}(\mathbf{w})$.
+**Step 2: the second derivative.** Differentiate once more, again with respect to $\mathbf{w}^\top$ so that we get a matrix. In the first piece, $\mathbf{H}_{\text{old}} \, \mathbf{b}_{\text{old}}$ does not contain $\mathbf{w}$ and vanishes, and $\mathbf{H}_{\text{old}} \, \mathbf{w}$ leaves $\mathbf{H}_{\text{old}}$. For the second piece we again use what we computed above: $\mathbf{H}_{\text{new}}(\mathbf{w})$ is the same Hessian, with the sum running over the new rows only.
 
 $$
 \begin{aligned}
-\tilde{\mathbf{H}}(\mathbf{w}) &= \frac{\partial}{\partial \mathbf{w}} \left[ \mathbf{J}_{\text{old}} \, (\mathbf{b}_{\text{old}} - \mathbf{w}) \right] + \frac{\partial}{\partial \mathbf{w}} \left[ \ell'_{\text{new}}(\mathbf{w}) \right] \\
-                               &= -\mathbf{J}_{\text{old}} + \mathbf{H}_{\text{new}}(\mathbf{w}) \\
-                               &= -\mathbf{J}_{\text{old}} - \mathbf{J}_{\text{new}}(\mathbf{w}) \\
-                               &= -\big( \mathbf{J}_{\text{old}} + \mathbf{J}_{\text{new}}(\mathbf{w}) \big)
+\tilde{\mathbf{H}}(\mathbf{w}) &= \frac{\partial}{\partial \mathbf{w}^\top} \left[ \mathbf{H}_{\text{old}} \, (\mathbf{w} - \mathbf{b}_{\text{old}}) \right] + \frac{\partial}{\partial \mathbf{w}^\top} \left[ \ell'_{\text{new}}(\mathbf{w}) \right] \\
+                               &= \mathbf{H}_{\text{old}} + \mathbf{H}_{\text{new}}(\mathbf{w})
 \end{aligned}
 $$
 
@@ -325,15 +358,14 @@ $$
 $$
 \begin{aligned}
 \mathbf{w}^{(t+1)} &= \mathbf{w}^{(t)} - \tilde{\mathbf{H}}(\mathbf{w}^{(t)})^{-1} \, \tilde{\ell}'(\mathbf{w}^{(t)}) \\
-                   &= \mathbf{w}^{(t)} - \Big[ -\big( \mathbf{J}_{\text{old}} + \mathbf{J}_{\text{new}}(\mathbf{w}^{(t)}) \big) \Big]^{-1} \Big[ \mathbf{J}_{\text{old}} \, (\mathbf{b}_{\text{old}} - \mathbf{w}^{(t)}) + \ell'_{\text{new}}(\mathbf{w}^{(t)}) \Big] \\
-                   &= \mathbf{w}^{(t)} + \big( \mathbf{J}_{\text{old}} + \mathbf{J}_{\text{new}}(\mathbf{w}^{(t)}) \big)^{-1} \Big[ \mathbf{J}_{\text{old}} \, (\mathbf{b}_{\text{old}} - \mathbf{w}^{(t)}) + \ell'_{\text{new}}(\mathbf{w}^{(t)}) \Big]
+                   &= \mathbf{w}^{(t)} - \big( \mathbf{H}_{\text{old}} + \mathbf{H}_{\text{new}}(\mathbf{w}^{(t)}) \big)^{-1} \Big[ \mathbf{H}_{\text{old}} \, (\mathbf{w}^{(t)} - \mathbf{b}_{\text{old}}) + \ell'_{\text{new}}(\mathbf{w}^{(t)}) \Big]
 \end{aligned}
 $$
 
-The two minus signs cancel in the last line. Now look at what the search needs: $\mathbf{J}_{\text{old}}$ and $\mathbf{b}_{\text{old}}$, which are cached numbers, and $\mathbf{J}_{\text{new}}$ and $\ell'_{\text{new}}$, whose sums run over the $m$ new rows only. The $n$ old rows appear nowhere. We start the search at $\mathbf{w}^{(0)} = \mathbf{b}_{\text{old}}$ and repeat the step until it is smaller than the tolerance $\epsilon$. That gives $\mathbf{b}_{\text{new}}$. The last thing to do is to update the summary, so that we are ready for the next rows:
+Now look at what the search needs: $\mathbf{H}_{\text{old}}$ and $\mathbf{b}_{\text{old}}$, which are cached numbers, and $\mathbf{H}_{\text{new}}$ and $\ell'_{\text{new}}$, whose sums run over the $m$ new rows only. The $n$ old rows appear nowhere. We start the search at $\mathbf{w}^{(0)} = \mathbf{b}_{\text{old}}$ and repeat the step until it is smaller than the tolerance $\epsilon$. That gives $\mathbf{b}_{\text{new}}$. The last thing to do is to update the summary, so that we are ready for the next rows:
 
 $$
-\mathbf{J}_{\text{old}} \leftarrow \mathbf{J}_{\text{old}} + \mathbf{J}_{\text{new}}(\mathbf{b}_{\text{new}}), \qquad \mathbf{b}_{\text{old}} \leftarrow \mathbf{b}_{\text{new}}
+\mathbf{H}_{\text{old}} \leftarrow \mathbf{H}_{\text{old}} + \mathbf{H}_{\text{new}}(\mathbf{b}_{\text{new}}), \qquad \mathbf{b}_{\text{old}} \leftarrow \mathbf{b}_{\text{new}}
 $$
 
 So this is a **streaming algorithm**, just like the one for OLS:
@@ -341,15 +373,19 @@ So this is a **streaming algorithm**, just like the one for OLS:
 +---------------+-------------------------------+-------------------------------+
 |               | Streaming OLS                 | Streaming logistic regression |
 +:==============+:==============================+:==============================+
-| Summary kept  | $\mathbf{X}^\top \mathbf{X}$, | $\mathbf{J}$, $\mathbf{b}$    |
+| Summary kept  | $\mathbf{X}^\top \mathbf{X}$, | $\mathbf{H}$, $\mathbf{b}$    |
 |               | $\mathbf{X}^\top \mathbf{y}$  |                               |
 +---------------+-------------------------------+-------------------------------+
 | When new rows | add them to the two sums,     | a few Newton steps on the new |
 | arrive        | then solve once               | rows only, then add their     |
-|               |                               | $\mathbf{J}_{\text{new}}$     |
+|               |                               | $\mathbf{H}_{\text{new}}$     |
 +---------------+-------------------------------+-------------------------------+
 | Each row is   | once                          | once (kept in memory for the  |
 | read          |                               | Newton steps of its chunk)    |
++---------------+-------------------------------+-------------------------------+
+| **Runtime for | $O(mp^2 + p^3)$               | $O(T(mp^2 + p^3))$, with $T$  |
+| $m$ new       |                               | the number of Newton steps    |
+| rows**        |                               | (just 2 in the demo below)    |
 +---------------+-------------------------------+-------------------------------+
 | Memory        | $O(p^2)$                      | $O(p^2)$                      |
 +---------------+-------------------------------+-------------------------------+
@@ -373,12 +409,12 @@ Yes, when they use what's called their **canonical link** function (e.g., the lo
 $$
 \ell'(\mathbf{w}) = \sum_{i=1}^{n} \mathbf{x}_i^\top \big( y_i - \mu_i(\mathbf{w}) \big),
 \qquad
-\mathbf{J}(\mathbf{w}) = \sum_{i=1}^{n} v_i(\mathbf{w}) \, \mathbf{x}_i^\top \mathbf{x}_i
+\mathbf{H}(\mathbf{w}) = -\sum_{i=1}^{n} v_i(\mathbf{w}) \, \mathbf{x}_i^\top \mathbf{x}_i
 $$
 
 where $\mu_i(\mathbf{w})$ is the mean the model gives to row $i$ and $v_i(\mathbf{w})$ is its variance. For logistic regression these are the probability and the probability times one minus the probability, exactly what we had above. For Poisson regression both are $e^{\mathbf{w} \cdot \mathbf{x}_i}$.
 
-With a non-canonical link (e.g. probit) the same recipe can still be applied, but it is less clean: the two formulas get extra factors, the Hessian now depends on the $y_i$'s, and concavity is not guaranteed in general.
+With a non-canonical link (e.g. probit) the same recipe can still be applied, but it is less clean: the two formulas get extra factors, the Hessian now depends on the $y_i$'s, and concavity is not guaranteed in general. I plan to do flesh this out more next semester.
 
 ## Streaming Logistic Regression Demo
 
@@ -400,27 +436,33 @@ SELECT count(*), round(avg(is_big), 3) AS proportion_big FROM big_order_model;
 -- 18402 | 0.508: about half of the real orders are big
 ```
 
-**The update function.** This is the Taylor method from above, in R. It takes the summary of the old rows ($\mathbf{b}_{\text{old}}$ and $\mathbf{J}_{\text{old}}$) and the new rows, and returns the new summary. It never sees an old row:
+**The update function.** This is the Taylor method from above, in R. It takes the summary of the old rows ($\mathbf{b}_{\text{old}}$ and $\mathbf{H}_{\text{old}}$) and the new rows, and returns the new summary. It never sees an old row:
 
 ```{r}
 #| eval: false
-update_with_chunk <- function(b_old, J_old, X_k, y_k) {
+update_with_chunk <- function(b_old, H_old, X_k, y_k) {
   w <- b_old                                           # start at the old estimate
   for (iter in 1:50) {
     pr_k <- 1 / (1 + exp(-(X_k %*% w)))                # probabilities, new rows
     d_k  <- crossprod(X_k, y_k - pr_k)                 # first derivative, new rows
-    J_k  <- crossprod(X_k, X_k * c(pr_k * (1 - pr_k))) # J_new(w)
-    step <- solve(J_old + J_k, J_old %*% (b_old - w) + d_k)
+    H_k <- -crossprod(X_k, X_k * c(pr_k * (1 - pr_k))) # H_new(w)
+    step <- -solve(H_old + H_k, H_old %*% (w - b_old) + d_k)
     w <- w + step                                      # the Newton step
     if (max(abs(step)) < epsilon) break                # smaller than the tolerance
   }
   pr_k <- 1 / (1 + exp(-(X_k %*% w)))
-  J_k  <- crossprod(X_k, X_k * c(pr_k * (1 - pr_k)))   # J_new at the new estimate
-  list(b = w, J = J_old + J_k, newton_steps = iter)
+  H_k <- -crossprod(X_k, X_k * c(pr_k * (1 - pr_k)))   # H_new at the new estimate
+  list(b = w, H = H_old + H_k, newton_steps = iter)
 }
 ```
 
-(In the code, `pr_k * (1 - pr_k)` is the fraction $\frac{e^{\mathbf{w} \cdot \mathbf{x}_i}}{(1 + e^{\mathbf{w} \cdot \mathbf{x}_i})^2}$: the probability times one minus the probability.)
+(In the code, `pr_k * (1 - pr_k)` is the fraction 
+
+$$
+\frac{e^{\mathbf{w} \cdot \mathbf{x}_i}}{(1 + e^{\mathbf{w} \cdot \mathbf{x}_i})^2}
+$$ 
+
+i.e., the probability times one minus the probability.)
 
 Now the demo, with three terminals as in Lecture 9.
 
@@ -446,7 +488,7 @@ Nothing has to be done to `big_order_model`. It is a view, so the new orders flo
 **Terminal 3: the model.** A new R script, in `lectures/scripts/lec10/`, fits the logistic regression in two ways and records the time and the memory of each. Run it, wait a little, and run it again, as often as you like:
 
 * *Batch* imports **all** the rows into R and fits from scratch with `glm`, every time.
-* *Streaming* loads the $\mathbf{b}$ and $\mathbf{J}$ that the previous run saved (in a small file), together with the last `invoice_no` it had seen. It pulls **only the m rows that arrived since then**, calls `update_with_chunk` on them, and saves the new $\mathbf{b}$, $\mathbf{J}$ and last id for the next run.
+* *Streaming* loads the $\mathbf{b}$ and $\mathbf{H}$ that the previous run saved (in a small file), together with the last `invoice_no` it had seen. It pulls **only the m rows that arrived since then**, calls `update_with_chunk` on them, and saves the new $\mathbf{b}$, $\mathbf{H}$ and last id for the next run.
 
 As in Lecture 9, both run inside one transaction, so both see exactly the same rows. The first run has no saved summary, so its streaming part has to read every row too:
 
@@ -491,13 +533,13 @@ the largest difference between the two b's is 0.072 standard errors
 * **Almost the same b.** In Lecture 9 the two b's were identical. Here they are not, because the Taylor method is an approximation, but the largest difference is 0.07 of a standard error. The uncertainty in $\mathbf{b}$ that comes from having only 18,433 orders is about 14 times larger than the error of the approximation, so no conclusion changes.
 * **Far fewer rows read.** Batch reads all n + m = 18,433 rows again. Streaming reads the m = 31 new ones.
 * **Far fewer Newton steps on far fewer rows.** `glm` took 5 Newton steps, and each of them needs all 18,433 rows. Streaming took 2 Newton steps on 31 rows, because it "warm starts" at $\mathbf{b}_{\text{old}}$ which is already almost right instead of the naive zero vector.
-* **Far less memory.** Batch holds every row, plus the copies `glm` makes of them: 11 MB here, and it grows with n. Streaming holds the 31 new rows, $\mathbf{b}$ and $\mathbf{J}$: 0.008 MB, however large n becomes.
+* **Far less memory.** Batch holds every row, plus the copies `glm` makes of them: 11 MB here, and it grows with n. Streaming holds the 31 new rows, $\mathbf{b}$ and $\mathbf{H}$: 0.008 MB, however large n becomes.
 * **Far less time.** 0.12 seconds against 1.83. As in Lecture 9, most of the batch time is Postgres building every row of the view. For streaming, Postgres uses the condition `invoice_no > ...` *before* it joins and groups, so it only builds the 31 new rows.
-* **The standard errors come for free.** $\mathbf{J}^{-1}$ is the estimated covariance matrix of $\mathbf{b}$ (the inverse of the Fisher information), and we already have $\mathbf{J}$. The `std_error` column is computed from it alone, with no pass over the data.
+* **The standard errors come for free.** $(-\mathbf{H})^{-1}$ is the estimated covariance matrix of $\mathbf{b}$ ($-\mathbf{H}$ is the Fisher information), and we already have $\mathbf{H}$. The `std_error` column is computed from it alone, with no pass over the data.
 
 Warning:
 
-* **The first chunk must be big and representative.** The first chunk is fit by itself (there is no $\mathbf{J}_{\text{old}}$ yet), so every feature must vary inside it. The rows arrive in time order, and the first 1,000 orders are all from December, so `is_q4` is 1 for all of them: a column that is constant cannot be told apart from the intercept, and the matrix cannot be inverted. With 5,000 rows the first chunk reaches into the new year. Later chunks can be as small as one row, because $\mathbf{J}_{\text{old}}$ already holds the information. But even when the matrix can be inverted, a small or unrepresentative first chunk is risky, because its fit is the warm start for everything that follows. A Taylor approximation is only good near the point it was built at. If the first estimate is far from where the estimate finally ends up, the parabola built there describes those first rows badly, and since old rows are never read again, that error is never repaired. So make the first chunk large, and if the rows arrive in an order that matters (such as time), make sure it covers the variety in the data, for example by fitting the first chunk on a random sample of the rows.
+* **The first chunk must be big and representative.** The first chunk is fit by itself (there is no $\mathbf{H}_{\text{old}}$ yet), so every feature must vary inside it. The rows arrive in time order, and the first 1,000 orders are all from December, so `is_q4` is 1 for all of them: a column that is constant cannot be told apart from the intercept, and the matrix cannot be inverted. With 5,000 rows the first chunk reaches into the new year. Later chunks can be as small as one row, because $\mathbf{H}_{\text{old}}$ already holds the information. But even when the matrix can be inverted, a small or unrepresentative first chunk is risky, because its fit is the warm start for everything that follows. A Taylor approximation is only good near the point it was built at. If the first estimate is far from where the estimate finally ends up, the parabola built there describes those first rows badly, and since old rows are never read again, that error is never repaired. So make the first chunk large, and if the rows arrive in an order that matters (such as time), make sure it covers the variety in the data, for example by fitting the first chunk on a random sample of the rows.
 
 And the answer to the question: every coefficient except `n_products` is negative. Among orders with the same number of products, on the same kind of day and in the same season, a UK order has lower odds of being big than an export order ($e^{-0.39} \approx 0.68$, i.e. about 32% lower odds), which agrees with what the OLS of Lecture 9 found for the order value itself.
 
@@ -507,594 +549,666 @@ When you are done, stop the Python script with Ctrl-C and delete the synthetic r
 cd $HOME/workspace/HUJI_52002_Fall_2026/lectures/scripts/lec09
 python3 add_orders.py --cleanup
 cd ../lec10
-Rscript logistic_batch_vs_stream.R --reset     # forget the saved b and J too
+Rscript logistic_batch_vs_stream.R --reset     # forget the saved b and H too
 ```
 
 ## How Neural Nets are trained
 
 FYI: not covered on exams.
 
-If you cannot afford even this, for example when $p$ is so large that a $(p+1) \times (p+1)$ matrix does not fit in memory, **stochastic gradient descent** updates $\mathbf{w}$ a little after each row or small batch, 
+Everything above relies on the Hessian, and when $p$ is large the Hessian is expensive in two ways:
+
+* **Time.** Computing it costs $O(p^2)$ for every row, and inverting it (or solving with it) costs $O(p^3)$ at every Newton step.
+* **Memory.** It has $(p+1)^2$ entries. With $p$ = 1 million, that is $10^{12}$ numbers, or 8 TB. Neural networks can have billions of parameters.
+
+If you cannot afford this, **stochastic gradient descent** uses only the first derivative. It updates $\mathbf{w}$ a little after each row or small batch, 
 
 $$
 \mathbf{w} \leftarrow \mathbf{w} + \eta \, \mathbf{x}_i^\top \left( y_i - \frac{1}{1 + e^{-\mathbf{w} \cdot \mathbf{x}_i}} \right)
 $$ 
 
-for a small step size $\eta$, also in a single pass. It keeps no matrix at all, gives a rougher answer, and the price is choosing $\eta$. It is how neural networks are trained.
+for a small step size $\eta$, also in a single pass. It keeps no matrix at all and inverts nothing, so each row costs only $O(p)$ time and the memory is $O(p)$. The price is a rougher answer and having to choose $\eta$. It is basically how neural networks are trained.
 
-# Hash functions
+# Back to prediction: a quick review
 
-We have used hash functions all semester without naming them: every `awk` array, every Python `dict`, the `Hash Join` and `HashAggregate` that `EXPLAIN` showed in Lectures 6 and 7, and every git commit ID. This lecture says what they are, why they work, and the big-data tricks they make possible.
+Now let's switch back from inference to prediction. Remember the critical difference. Both begin with the same view of the phenomenon $y$:
+
+$$
+y = f(x_1, \ldots, x_p) + \delta
+$$
+
+where $f$ is unknown, likely highly non-linear with interactions, and $\delta$ is the error due to ignorance. And in both we use the $n$ rows to build a $g$ that approximates $f$ via supervised learning:
+
+$$
+y = g(x_1, \ldots, x_p) + e
+$$
+
+**Inference** asks: "how does $x_j$ affect $y$?" So we had to choose a *simple* form, such as $\beta_0 + \beta_1 x_1 + \ldots + \beta_p x_p$, where the contribution of $x_j$ is one number we can point to: its $\beta_j$. That is why we have been doing OLS and logistic regression.
+
+**Prediction** asks: "what will $y$ be for a new unit?" And $g$ could be anything! **We are not asking how $x$ affects $y$, so nobody needs to read $g$.** It can be as complicated as we like: thousands of if-else rules, every $x_j$ interacting with every other. We ask only one thing of it: that $g(x_1, \ldots, x_p)$ lands close to $f(x_1, \ldots, x_p)$, the best anyone can do with these $x$'s.
+
++--------------------+------------------------------------+------------------------------------+
+|                    | Inference                          | Prediction                         |
++:===================+:===================================+:===================================+
+| **The question**   | how does $x_j$ affect $y$?         | what is $y$ for a new unit?        |
++--------------------+------------------------------------+------------------------------------+
+| **What we want**   | the $\beta$'s                      | $g(x_1, \ldots, x_p)$ itself       |
++--------------------+------------------------------------+------------------------------------+
+| **The form**       | simple, chosen by us in advance    | anything, however complicated      |
++--------------------+------------------------------------+------------------------------------+
+| **How we judge**   | standard errors, confidence        | error on rows not used to fit $g$  |
+| **it**             | intervals, p-values                |                                    |
++--------------------+------------------------------------+------------------------------------+
+| **Typical tools**  | OLS, logistic regression           | random forests, XGBoost, LightGBM  |
++--------------------+------------------------------------+------------------------------------+
+
+Is there no price for a complicated $g$? Recall the three sources of the residuals $e$:
+
+* **Ignorance** ($\delta$): no $g$ can fix it. Only better $x$'s can.
+* **Misspecification**: how far the best $g$ of the chosen kind is from $f$. A complicated $g$ shrinks it, because it can bend to follow $f$.
+* **Estimation**: how far our fitted $g$ is from that best one. A complicated $g$ usually makes it worse, but it shrinks as $n$ grows. So with big data we can afford a much more flexible $g$.
+
+If $g$ is too flexible for the data, it memorizes the rows it was fit on, $\delta$'s included, and does badly on new ones: **overfitting**. So we judge every $g$ by its error on **held-out** rows, which were not used to fit it.
+
+In Lecture 8 we said that on tables, gradient-boosted trees and random forests are usually difficult to beat for prediction. Now we'll meet them, and see how they are made fast enough for big data:
+
+1. A single decision tree.
+2. Many trees: random forests. They predict well and their runtime is only a little worse than linear in $n$, but the constant is large and the model itself grows with $n$, so on big data they are slow and run out of memory.
+3. XGBoost: small trees that correct each other, and a much faster way to find splits.
+4. XGBoost straight from Postgres, without a data frame.
+5. Postgres extensions.
+
+We cannot fully explain these models here; that takes a machine learning course. So here is one paragraph on each, with its history, and then we go to what matters for big data: the time and the memory.
+
+# Decision trees
+
+A **decision tree** is a $g$ made of yes / no questions. It splits the rows in two by one feature at one cut point (e.g. "is $x_3 < 0.5$?"), choosing the split that reduces the error the most, and then does the same within each side, again and again. To predict for a new unit, follow the answers down to a final group, called a **leaf**, and predict the average $y$ of the rows there (or their most common $y$, if $y$ is nominal). Curves and interactions come for free, unlike in OLS. The idea came from social scientists with survey data: Morgan and Sonquist at the University of Michigan published the first regression tree algorithm, AID, in 1963. Trees became a standard tool in the 1980s, in statistics through the book *Classification and Regression Trees* (**CART**) of Breiman, Friedman, Olshen and Stone (1984), and in computer science through Quinlan's ID3 (1986). Their weakness is that a deep tree overfits: change a few rows and you may get a very different tree.
+
+# Random forests
+
+A **random forest** turns that weakness into a strength: grow many deep trees that differ from each other, and average their predictions, so that their individual mistakes largely cancel. The trees differ because each one is grown on its own bootstrap sample ($n$ rows drawn from our $n$ rows with replacement), and because each split may look at only a few randomly chosen features (`mtry` of the $p$). Averaging trees over bootstrap samples is called **bagging** (Breiman, 1996), and choosing features at random goes back to Ho's "random decision forests" (1995). Leo Breiman, of the CART book, put the two together in "Random Forests" (2001), one of the most cited papers in statistics. Can you read this $g$? No: it is hundreds of trees with thousands of leaves each. Do we care? No, we are predicting.
+
+## Demo: does it predict well?
+
+We simulate, so that we know the truth. There are $p = 20$ features, all independent and uniform between 0 and 1, but only five matter, through curves and interactions:
+
+$$
+y = \underbrace{10 \sin(\pi x_1 x_2) + 20 \left( x_3 - \tfrac{1}{2} \right)^2 + 10 \, x_4 \, \mathbb{1}_{x_5 > 1/2}}_{f(x_1, \ldots, x_{20})} + \delta, \qquad \delta \sim \mathcal{N}(0, 1)
+$$
+
+where $\mathbb{1}_{x_5 > 1/2}$ is 1 if $x_5 > 1/2$ and 0 otherwise. This is a variant of the **Friedman function**, a standard test for prediction methods (Friedman, 1991). The original ends with $10 x_4 + 5 x_5$; we changed that to an interaction to make it harder for a linear model.
+
+Since $\delta$ has standard deviation 1, **no model can have a held-out error (RMSE) below about 1**: that part is ignorance.
+
+```{r}
+#| eval: false
+# install.packages("ranger")     # a fast, multi-core random forest written in C++
+library(ranger)
+library(xgboost)
+threads <- 4                     # the same number of cores for both methods
+B <- 300                         # the same number of trees for both methods
+
+set.seed(52002)
+f <- function(X) 10 * sin(pi * X[, 1] * X[, 2]) + 20 * (X[, 3] - 0.5)^2 + 10 * X[, 4] * (X[, 5] > 0.5)
+simulate <- function(n, p = 20) {
+  X <- matrix(runif(n * p), nrow = n, dimnames = list(NULL, paste0("x", 1:p)))
+  list(X = X, y = f(X) + rnorm(n))
+}
+train <- simulate(320000)
+test  <- simulate(20000)         # held-out rows: never used to fit anything
+rmse  <- function(y_hat) sqrt(mean((test$y - y_hat)^2))
+
+run_rf <- function(n) {
+  X <- train$X[1:n, ]; y <- train$y[1:n]
+  seconds <- system.time(g <- ranger(x = X, y = y, num.trees = B, num.threads = threads))[["elapsed"]]
+  data.frame(n = n, seconds = seconds, rmse = rmse(predict(g, test$X)$predictions),
+             model_MB = as.numeric(object.size(g)) / 1e6)
+}
+ols <- lm.fit(cbind(1, train$X[1:40000, ]), train$y[1:40000])
+rmse(cbind(1, test$X) %*% ols$coefficients)      # the simple g, on 40,000 rows
+
+rf <- do.call(rbind, lapply(c(5000, 10000, 20000, 40000), run_rf))
+print(round(rf, 2), row.names = FALSE)
+```
+
+```text
+     n seconds rmse model_MB
+  5000    2.22 1.86    32.37
+ 10000    5.38 1.69    64.70
+ 20000   18.78 1.56   129.40
+ 40000   40.28 1.44   258.82
+```
+
+The same in Python, with `scikit-learn` (run it in the course's `bigdata` environment). Three of its defaults differ from `ranger`'s, so we set them to match: it uses only one core, it tries all $p$ features at each split of a regression tree, and it splits until every leaf is pure.
+
+```{python}
+#| eval: false
+import pickle, time
+import numpy as np
+import pandas as pd
+import xgboost as xgb
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.linear_model import LinearRegression
+
+threads = 4                      # the same number of cores for both methods
+B = 300                          # the same number of trees for both methods
+
+rng = np.random.default_rng(52002)
+def f(X):
+    return 10 * np.sin(np.pi * X[:, 0] * X[:, 1]) + 20 * (X[:, 2] - 0.5)**2 + 10 * X[:, 3] * (X[:, 4] > 0.5)
+def simulate(n, p=20):
+    X = rng.random((n, p))
+    return X, f(X) + rng.standard_normal(n)
+X_train, y_train = simulate(320_000)
+X_test, y_test = simulate(20_000)        # held-out rows: never used to fit anything
+def rmse(y_hat):
+    return np.sqrt(np.mean((y_test - y_hat)**2))
+
+def run_rf(n):
+    g = RandomForestRegressor(n_estimators=B, n_jobs=threads, random_state=1,
+                              max_features="sqrt",      # ranger's default mtry
+                              min_samples_split=6)      # ranger does not split nodes of 5 rows or fewer
+    start = time.perf_counter()
+    g.fit(X_train[:n], y_train[:n])
+    seconds = time.perf_counter() - start
+    return {"n": n, "seconds": seconds, "rmse": rmse(g.predict(X_test)), "model_MB": len(pickle.dumps(g)) / 1e6}
+
+ols = LinearRegression().fit(X_train[:40_000], y_train[:40_000])
+print(round(rmse(ols.predict(X_test)), 2))              # the simple g, on 40,000 rows
+
+rf = pd.DataFrame([run_rf(n) for n in (5_000, 10_000, 20_000, 40_000)])
+print(rf.round(2).to_string(index=False))
+```
+
+```text
+3.25
+    n  seconds  rmse  model_MB
+ 5000     1.96  1.90     47.10
+10000     4.12  1.72     94.15
+20000     8.52  1.58    188.40
+40000    25.88  1.45    377.44
+```
+
+The two languages draw different random numbers, so the data are not identical, but they tell the same story. The OLS held-out error is 3.25. The forest's is about 1.45 on the same 40,000 rows, much closer to the floor of 1. The complicated $g$ wins easily, because the linear one is badly misspecified. And its error keeps falling as $n$ grows, so we want to give it *more* rows.
+
+## The runtime: too slow
+
+Look at the `seconds` column. Why does it take so long?
+
+
+
+
+
+* To find the best cut point of one feature in one node, the exact method needs that node's rows in the order of the feature. Sorting costs $O(n \log n)$ for all the nodes of one level of the tree.
+* That is done for `mtry` features, at every level. The trees are grown deep, until the leaves hold only about 5 rows, so there are about $\log n$ levels.
+* All of it is repeated for $B$ trees:
+
+$$
+O(B \cdot \texttt{mtry} \cdot n \log^2 n) = O(B \sqrt{p} \; n \log^2 n) \quad \text{with the usual } \texttt{mtry} = \sqrt{p}
+$$
+
+So the forest is cheap in $p$ (only $\sqrt{p}$!). Its problem is $n$.
+
+(This is for reasonably balanced trees that sort in every node; clever implementations save some of the sorting.) On paper that is only a little worse than linear. On top of it, a big forest jumps around in memory and no longer fits in the CPU's fast cache. Let's measure the growth as we did for OLS in Lecture 9, and extrapolate:
+
+```{r}
+#| eval: false
+growth <- lm(log(seconds) ~ log(n), data = rf)
+coef(growth)[["log(n)"]]                                                    # the exponent of n
+exp(predict(growth, data.frame(n = c(1e6, 1e7, 1e8)))) / 3600               # predicted hours
+```
+
+```text
+[1] 1.435711
+         1          2          3 
+  1.224162  33.384869 910.459154      # over an hour, over a day, over a month
+```
+
+```{python}
+#| eval: false
+slope, intercept = np.polyfit(np.log(rf["n"]), np.log(rf["seconds"]), 1)
+print(round(slope, 2))                                                      # the exponent of n
+print(np.exp(intercept + slope * np.log([1e6, 1e7, 1e8])) / 3600)           # predicted hours
+```
+
+```text
+1.22
+[ 0.3266836   5.42924693 90.23018653]      # 20 minutes, over 5 hours, almost 4 days
+```
+
+These are extrapolations far outside our grid, so read them as orders of magnitude. The two languages differ by several times at the far end, because a small difference in the exponent matters a lot that far out. But the message is the same: the time grows faster than $n$, and at 100 million rows we wait for days or weeks: **too slow** for big data. And both are good implementations in compiled code, on 4 cores.
+
+## The memory: too much
+
+How much RAM does it need, as a function of $n$ and $p$?
+
+
+
+
+
+* The data: $n$ rows by $p$ columns, $O(np)$.
+* The trees: they are grown until the leaves hold about 5 rows, so each tree has a number of leaves proportional to $n$. We keep all $B$ of them: $O(Bn)$. This does not depend on $p$, because a split stores just one feature and one cut point.
+
+$$
+O(np + Bn)
+$$
+
+Usually $B$ is bigger than $p$ (here 300 against 20), so **the model is bigger than the data it was fit on**.
+
+Let's check. The script `scripts/lec11/fit_once.py` (and `fit_once.R`) fits one model in a process of its own, and `/usr/bin/time` reports the most RAM that process ever used, as in Lab 3. We subtract the same process without the fit:
+
+|   Rows | Forest, R | Forest, Python | XGBoost, R | XGBoost, Python |
+|-------:|----------:|---------------:|-----------:|----------------:|
+| 10,000 |    199 MB |          94 MB |      18 MB |           19 MB |
+| 20,000 |    396 MB |         192 MB |      21 MB |           24 MB |
+| 40,000 |    786 MB |         380 MB |      25 MB |           31 MB |
+
+: Peak RAM of one fit with 300 trees, on top of the data. (XGBoost comes next.)
+
+The forest doubles whenever $n$ doubles, as the $Bn$ says. The data itself is only 6.4 MB at 40,000 rows. Extrapolate to 10 million rows, 250 times more: about 190 GB in R and 90 GB in Python. No laptop has that, so **the forest runs out of memory before it runs out of time**.
+
+## Can we throw more machines at it?
+
+Yes: the trees do not depend on each other, so a forest is embarrassingly parallel (a Slurm job array, Lecture 12, could grow a few trees per task). But 10 times the cores makes it at most 10 times faster, and does not change how it grows with $n$. We want a better *algorithm*.
+
+# XGBoost
+
+In **boosting**, the trees are small (say 6 levels) and grown one after the other, each one fit to the errors that the trees before it still make. Each small tree is a poor model by itself, but their sum is an excellent one. It began as a question in theory: Kearns and Valiant asked in the late 1980s whether many weak models can be combined into a strong one. Schapire proved in 1990 that they can, and with Freund made it practical with **AdaBoost** (1997). Friedman, also of the CART book, extended it to general losses as **gradient boosting** (2001). **XGBoost** ("extreme gradient boosting") was started by Tianqi Chen, then a PhD student at the University of Washington, in 2014. It is a very fast implementation that quickly became a favorite in prediction competitions: of the 29 winning solutions that Kaggle's blog published in 2015, 17 used it (Chen and Guestrin, 2016). It also uses a trick we know from streaming logistic regression: it replaces the loss by its second-order Taylor approximation.
+
+## Why it is fast and small
+
+Two things make the difference for big data:
+
+* **The trees are shallow.** They have a fixed small depth $D$, where the forest's trees have about $\log n$ levels. So the size of the model does not grow with $n$.
+* **Bins instead of sorting.** Before growing any tree, each feature is put into at most 256 **bins** of about equal counts, once. Only the borders between bins are candidates for a split, so finding the best one needs no sorting: one pass over the rows is enough, like a `GROUP BY bin` with sums. And a bin number fits in one byte, where a `double` takes eight.
+
+Each of them removes one of the two logarithms of the forest's runtime. Side by side:
+
++-------------------+---------------------------------+---------------------------------+
+|                   | Random forest                   | XGBoost (with bins)             |
++:==================+:================================+:================================+
+| **Runtime**       | $O(B \sqrt{p} \; n \log^2 n)$   | $O(B \, D \, p \, n)$           |
++-------------------+---------------------------------+---------------------------------+
+| **Memory**        | $O(np + Bn)$                    | $O(np + B \, 2^D)$              |
++-------------------+---------------------------------+---------------------------------+
+| **Of which: the   | $O(Bn)$                         | $O(B \, 2^D)$                   |
+| model**           |                                 |                                 |
++-------------------+---------------------------------+---------------------------------+
+
+XGBoost is linear in $n$. (It has $p$ where the forest has $\sqrt{p}$, because by default every split looks at all the features.) For a fixed $D$, the only part of its memory that grows with $n$ is the data itself.
+
+## Demo: the runtime
+
+The same data, the same number of trees and the same number of cores as the forest. This time we go up to 320,000 rows:
+
+```{r}
+#| eval: false
+run_xgb <- function(n) {
+  X <- train$X[1:n, ]; y <- train$y[1:n]
+  seconds <- system.time({
+    d <- xgb.DMatrix(X, label = y, nthread = threads)
+    g <- xgb.train(list(objective = "reg:squarederror", tree_method = "hist", max_depth = 6,
+                        learning_rate = 0.1, nthread = threads), data = d, nrounds = B)
+  })[["elapsed"]]
+  data.frame(n = n, seconds = seconds, rmse = rmse(predict(g, test$X)),
+             model_MB = length(xgb.save.raw(g)) / 1e6)
+}
+xgb <- do.call(rbind, lapply(c(5000, 10000, 20000, 40000, 80000, 160000, 320000), run_xgb))
+print(round(xgb, 2), row.names = FALSE)
+```
+
+```text
+      n seconds rmse model_MB
+   5000    0.94 1.19     1.27
+  10000    1.01 1.13     1.33
+  20000    1.21 1.09     1.39
+  40000    1.46 1.06     1.41
+  80000    2.04 1.04     1.43
+ 160000    3.00 1.04     1.43
+ 320000    5.34 1.03     1.47
+```
+
+And in Python. It is the same C++ library underneath, so we expect about the same numbers:
+
+```{python}
+#| eval: false
+def run_xgb(n):
+    start = time.perf_counter()
+    d = xgb.DMatrix(X_train[:n], label=y_train[:n], nthread=threads)
+    g = xgb.train({"objective": "reg:squarederror", "tree_method": "hist", "max_depth": 6,
+                   "learning_rate": 0.1, "nthread": threads}, d, num_boost_round=B)
+    seconds = time.perf_counter() - start
+    return {"n": n, "seconds": seconds, "rmse": rmse(g.predict(xgb.DMatrix(X_test))), "model_MB": len(g.save_raw()) / 1e6}
+
+boost = pd.DataFrame([run_xgb(n) for n in (5_000, 10_000, 20_000, 40_000, 80_000, 160_000, 320_000)])
+print(boost.round(2).to_string(index=False))
+```
+
+```text
+     n  seconds  rmse  model_MB
+  5000     1.66  1.20      1.27
+ 10000     1.74  1.14      1.32
+ 20000     1.45  1.10      1.36
+ 40000     2.31  1.07      1.41
+ 80000     6.35  1.05      1.43
+160000     6.96  1.03      1.45
+320000     9.49  1.03      1.46
+```
+
+## Extrapolating XGBoost to 10 million rows
+
+For the forest we fit a line to the *logs*. Here that would mislead us: at small $n$ a good part of the time is the fixed cost that has no $n$ in it, so the exponent would come out far below 1. The theory says *a constant plus something linear in $n$*, so that is the model we fit:
+
+```{r}
+#| eval: false
+linear <- lm(seconds ~ n, data = xgb)
+predict(linear, data.frame(n = c(1e6, 1e7, 1e8))) / 60                      # predicted minutes
+```
+
+```text
+         1          2          3 
+ 0.2447674  2.3139502 23.0057775
+```
+
+```{python}
+#| eval: false
+slope, intercept = np.polyfit(boost["n"], boost["seconds"], 1)
+print((intercept + slope * np.array([1e6, 1e7, 1e8])) / 60)                 # predicted minutes
+```
+
+```text
+[ 0.47222061  4.44015436 44.11949185]
+```
+
+For 10 million rows that is 2 to 4 *minutes*, where the forest's extrapolation gave 5 to 33 *hours*.
+
+XGBoost is fast enough to check this one. `scripts/lec11/fit_once.py` and `fit_once.R` really fit 10 million rows:
+
+| 10 million rows, 20 features           |         R |    Python |
+|:---------------------------------------|----------:|----------:|
+| Extrapolated from the tables above     |     139 s |     266 s |
+| **Measured**                           | **119 s** | **134 s** |
+| Peak RAM of the process, data included |    4.2 GB |    4.2 GB |
+
+The R extrapolation was good. The Python one was twice too long, because other programs slowed down some of the runs it is based on (the jump at 80,000 rows). An extrapolation is only as good as the timings that go in. But the linear growth is real, and 10 million rows are a coffee break on a laptop.
+
+## What we saw
+
+* **Time.** On 40,000 rows in R: 1.5 seconds against the forest's 40, almost 30 times faster on the same cores. In Python: 2.3 against 26, about 11 times faster. On *eight times* as many rows XGBoost still needs only 5 to 10 seconds.
+* **Growth.** From 40,000 to 320,000 rows the time grows about 4 times, not 8, because part of it does not depend on $n$ (scanning the bins, for example). For larger $n$ expect it to approach linear.
+* **Error.** About 1.06 against 1.45 on the same 40,000 rows, and 1.03 on all 320,000, almost at the floor of 1. Here it is both faster and better. On real data the two are often much closer in error; the difference in time stays.
+* **Memory.** The model is about 1.4 MB, whatever $n$ is, because a tree of depth 6 has at most $2^6 = 64$ leaves.
+
+Your times will be different, and they jump around from run to run when other programs are using the computer, as they were here (see the jump at 80,000 rows in Python). So don't read these tables as a race between R and Python.
+
+XGBoost is not magic: it has more settings to choose. Too many trees eventually overfit (a forest does not have this problem), so in practice we watch the error on held-out rows and stop when it no longer improves (**early stopping**). The settings that matter most are the number of trees, the learning rate and the depth.
+
+**LightGBM** (Microsoft, 2017) made the histogram method popular. It always grows the leaf that helps the most, instead of level by level, and is often faster still. The two are used in the same way and usually predict about equally well.
+
+# XGBoost straight from Postgres, without a data frame
+
+In Lecture 8 we drew the usual route: Postgres, then a driver, then a data frame, then the model. The data frame is the expensive stop: it holds every value of the table as an 8-byte `double`. Can we skip it?
+
+
+
+
+
+Yes. XGBoost never needs the doubles, only the **bins**, at one byte per value. So we can stream the table in batches (Lecture 9's idea again): read a batch, bin it, throw the doubles away, read the next one.
+
+But we can *not* skip memory altogether. Every level of every tree passes over all the rows: 300 trees of depth 6 are 1,800 passes. Running the query 1,800 times would take forever, so the binned copy has to stay in RAM. It is just much smaller than the data frame.
+
+## The data
+
+We simulate the same data as before, but inside Postgres: 10 million rows, about 2 GB on disk. It takes a minute or two.
+
+```bash
+cd $HOME/workspace/HUJI_52002_Fall_2026/lectures/scripts/lec11
+createdb lec11
+psql lec11 -f big_table.sql
+```
+
+## The code
+
+XGBoost asks for the data through an object with two methods: `reset` (start again from the first row) and `next` (hand over one more batch). We write them on top of ADBC, the fast driver of Lecture 8, which can give us the result of a query one batch at a time. This is the heart of `scripts/lec11/xgb_from_postgres.py`:
+
+```{python}
+#| eval: false
+import adbc_driver_postgresql.dbapi as adbc
+
+features = [f"x{j}" for j in range(1, 21)]
+sql = f"SELECT y, {', '.join(features)} FROM big ORDER BY id"
+
+class PostgresBatches(xgb.DataIter):
+    """Hands the rows of a query to XGBoost one batch at a time."""
+    def __init__(self, conn, sql):
+        self.conn, self.sql, self.cur, self.passes = conn, sql, None, 0
+        super().__init__()
+
+    def reset(self):                       # XGBoost calls this before every pass over the data: run the query again
+        if self.cur is not None:
+            self.cur.close()
+        self.cur = self.conn.cursor()
+        self.cur.execute(self.sql)
+        self.batches = self.cur.fetch_record_batch()       # a reader: nothing is loaded yet
+        self.passes += 1
+
+    def next(self, input_data):            # hand over one batch; False means there are no more
+        for batch in self.batches:
+            if batch.num_rows > 0:
+                a = np.column_stack([col.to_numpy() for col in batch.columns]).astype(np.float32)
+                input_data(data=a[:, 1:], label=a[:, 0])
+                return True
+        return False
+
+
+conn = adbc.connect("postgresql:///lec11?host=/var/run/postgresql")
+with conn.cursor() as cur:                 # all passes must see the same rows, even if someone inserts meanwhile
+    cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+
+d = xgb.QuantileDMatrix(PostgresBatches(conn, sql), nthread=4)      # only the bins are kept
+g = xgb.train({"objective": "reg:squarederror", "tree_method": "hist", "max_depth": 6,
+               "learning_rate": 0.1, "nthread": 4}, d, num_boost_round=300)
+```
+
+Things to notice:
+
+* **The query runs several times** (5 here), not once: XGBoost needs some passes to count the rows and to decide where the borders of the bins go, and another to fill the bins. After that it does not need Postgres anymore.
+* **Every pass must give the same rows in the same order**, otherwise the bins and the $y$'s get mixed up. That is why there is an `ORDER BY` on the primary key, and why everything runs in one `REPEATABLE READ` transaction: it keeps seeing the table as it was at the start, even if the website inserts new orders meanwhile.
+* **Featurization stays in SQL.** The query can be any `SELECT`, such as one on the view `order_model` of Lecture 9.
+
+R's `xgboost` package can read from an iterator in the same way.
+
+## The memory and the runtime, measured
+
+```bash
+for n in 10000 20000 40000 320000 1000000 10000000; do
+  for method in none frame stream; do python3 xgb_from_postgres.py $method $n; done
+done
+```
+
+Each fit runs in its own process, which reports the most RAM it ever used. `none` only loads the packages and connects; we subtract it from the other two:
+
+|       Rows | Through a data frame |  Streamed | Held-out error (both) |
+|-----------:|---------------------:|----------:|----------------------:|
+|     10,000 |                27 MB |     22 MB |                 1.132 |
+|     20,000 |                31 MB |     22 MB |                 1.083 |
+|     40,000 |                38 MB |     30 MB |                 1.075 |
+|    320,000 |               129 MB |     67 MB |                 1.022 |
+|  1,000,000 |               384 MB |    111 MB |                 1.015 |
+| 10,000,000 |             3,351 MB |    914 MB |                 1.007 |
+
+: Peak RAM, after subtracting the 230 MB of `none`.
+
+And the seconds. *Load* is everything until the bins are ready (the queries and the binning), *fit* is growing the 300 trees:
+
+|       Rows | Data frame: load |      fit |    total | Streamed: load |      fit |    total |
+|-----------:|-----------------:|---------:|---------:|---------------:|---------:|---------:|
+|     20,000 |              0.1 |      1.1 |      1.2 |            0.2 |      1.1 |      1.3 |
+|     40,000 |              0.2 |      1.4 |      1.6 |            0.4 |      1.6 |      2.0 |
+|    320,000 |              1.4 |      7.3 |      8.7 |            3.7 |      5.0 |      8.7 |
+|  1,000,000 |              3.2 |     13.4 |     16.6 |           16.6 |     13.7 |     30.3 |
+| 10,000,000 |             44.1 |    248.8 |    292.9 |          127.2 |    277.6 |    404.8 |
+
+: Seconds, one run each, 4 cores. (Below 20,000 rows everything takes about a second.)
+
+* **Same model quality.** The held-out errors agree to three decimals.
+* **Memory: a real gain, once $n$ is large.** On 10 million rows we need 0.9 GB instead of 3.4, almost 4 times less. Below 40,000 rows there is nothing to gain: don't bother.
+* **Both are $O(np)$.** Streaming does not change how the memory grows, only the constant. The data frame route holds 8 bytes per value, and for a moment holds them twice (the driver's Arrow copy and the `pandas` copy). The bins are 1 byte per value: 200 MB for 10 million rows and 20 features. The rest of the 914 MB is other working memory, such as the $y$'s, two working numbers for every row, and the batches on their way in.
+* **The price is loading time**, because the query runs 5 times: 127 seconds instead of 44 on 10 million rows. The fit itself is the same work in both (the same number of rows and bins), so differences between the two *fit* columns are noise. In total: about 40% more time for almost 4 times less memory.
+* **When is it worth it?** When the data frame does not fit in RAM. If it fits comfortably, use the data frame.
+
+These were run while other programs kept the computer busy, so the seconds are rough. The memory does not depend on that.
+
+When you are done, delete the 2 GB:
+
+```bash
+dropdb lec11
+```
+
+# Postgres extensions
+
+Could Postgres fit the model itself, with an SQL statement? Not as it comes. But Postgres is built to be extended: an **extension** is a package that adds new functions, types and index methods to a database. It is for Postgres what packages are for R and Python, and installing one has the same two steps:
+
++---------------------------+-----------------------------+----------------------------------------------+
+|                           | R                           | Postgres                                     |
++:==========================+:============================+:=============================================+
+| **1. Get the files onto   | `install.packages("ranger")`| `sudo apt install ...`, once per server      |
+| the machine**             |                             | (many already come with Postgres)            |
++---------------------------+-----------------------------+----------------------------------------------+
+| **2. Turn it on**         | `library(ranger)`, in every | `CREATE EXTENSION ...`, once per *database*; |
+|                           | session                     | it stays on                                  |
++---------------------------+-----------------------------+----------------------------------------------+
+
+What do we have already?
+
+```sql
+\dx                                                                         -- turned on in this database
+SELECT name, comment FROM pg_available_extensions ORDER BY name;            -- files are here, can be turned on
+```
+
+A fresh database has only `plpgsql` turned on, but around 50 more come with Postgres.
+
+## One that comes with Postgres
+
+`pg_trgm` measures how similar two texts are. It is the fuzzy matching we mentioned in Lecture 7:
+
+```sql
+CREATE EXTENSION pg_trgm;
+SELECT similarity('Saint Louis', 'St. Louis'),                              -- 0.5
+       similarity('Saint Louis', 'Los Angeles');                            -- 0.09
+DROP EXTENSION pg_trgm;                                                     -- and it's gone again
+```
+
+## One that must be installed first
+
+`pgvector` adds a vector type and nearest neighbor search. We will want it for the nearest neighbors unit of Lecture 12. Without its files, step 2 fails:
+
+```sql
+CREATE EXTENSION vector;
+-- ERROR:  extension "vector" is not available
+-- HINT:  The extension must first be installed on the system where PostgreSQL is running.
+```
+
+So do step 1 in the terminal. The `18` is the version of your Postgres (`psql --version`), because extension files are built for one version:
+
+```bash
+sudo apt install postgresql-18-pgvector      # Mac: brew install pgvector
+```
+
+Then `CREATE EXTENSION vector;` works. Some extensions (e.g. `pg_stat_statements`, which records how long your queries take) also need a line in the server's configuration file, `shared_preload_libraries`, and a restart.
+
+An extension's code runs inside the server and can do anything the server can, so install only ones you trust. This is also why step 1 needs `sudo`: on a machine you do not manage, such as moriah, ask the administrators.
+
+## XGBoost as an extension?
+
+It exists, but not for us:
+
+* **PostgresML** (`pgml`) trains XGBoost with one `SELECT`. As of December 2026 its latest version (2.10.0) supports Postgres 15 to 17, and we have 18.
+* **Apache MADlib** had it too (for classification only), but the project has been retired.
+
+With PostgresML it looks like this (from its documentation, not run here):
+
+```sql
+SELECT * FROM pgml.train('Big orders', task => 'regression', relation_name => 'big',
+                         y_column_name => 'y', algorithm => 'xgboost');
+```
+
+This saves the trip to R or Python, but not the memory: the server now needs the RAM to hold the training data, next to everyone else's queries. It is also a lesson about extensions: before you build on one, check that somebody still maintains it. That is why we stream from Postgres instead.
+
+## Not covered in the trees unit
+
+* CatBoost, and interpreting tree models (e.g. SHAP values).
+
+# Sampling: do we need all $n$ rows?
+
+<!-- DRAFT OUTLINE (moved here from lec11). Parts marked TODO still need prose and code; nothing in this unit has been run yet. -->
+
+Lecture 9 and the streaming logistic regression unit showed how to fit a model to *all* $n$ rows, streaming them past R a chunk at a time, and XGBoost read all of them too. This unit asks the question a statistician should ask first: **do we need all $n$?** Usually not. A well-chosen sample answers the question almost as precisely, in a fraction of the time and memory, and the precision we give up is smaller than the errors that no amount of data removes.
 
 The plan:
 
-1. What a hash function is, and why collisions are unavoidable (theory).
-2. Hash tables: why `GROUP BY` and joins don't need to sort (theory, then the demos we already ran).
-3. Cryptographic hashes: checksums, identity, and Bitcoin.
-4. Hashing to split work and to sample.
-5. Sketches: counting and membership in tiny memory.
+1. Why a sample is enough: standard errors shrink like $1/\sqrt{n}$, bias does not shrink at all.
+2. Simple random samples in SQL and from streams.
+3. Stratified samples, and weights.
+4. Standard errors at scale: subsampling and the bag of little bootstraps.
+5. Huge $n$: statistical vs practical significance.
 
-# What a hash function is
+## Why a sample is enough
 
-TODO prose. Points to make:
+TODO prose and a chalkboard derivation. Points:
 
-* A **hash function** maps an input of any size (a string, a row, a file) to a number of fixed size, e.g. 32, 64 or 256 bits.
-* Properties we want: **deterministic** (same input, same output, every time and on every machine), **fast**, and **spreads inputs evenly**, so similar inputs get unrelated outputs.
-* It cannot be reversed in general, since infinitely many inputs share each output.
-* **Collisions** (two inputs, one output) are unavoidable: there are more possible inputs than outputs (the pigeonhole principle). The questions are only how often and whether someone can cause one on purpose.
+* The standard error of a mean or a regression coefficient is about $\sigma / \sqrt{n}$. Going from $n = 10^6$ to $n = 10^9$ makes it about 30 times smaller, but it was already tiny.
+* **Total error = bias + sampling error.** A wrong model (a missing variable, a nonlinearity), a biased data source or a measurement problem gives bias, which does not shrink as $n$ grows. Once the sampling error is far below the bias, more rows buy nothing.
+* Rule of thumb to state: choose $n$ from the precision you need, not from how much data exists. Example: a proportion to within ±0.1 percentage point (95%) needs about $n = 1/0.001^2 \approx 10^6$ rows, whatever the population size.
+* The **finite population correction** $\sqrt{1 - n/N}$ shows the population size $N$ barely matters once $n \ll N$.
 
-```{python}
-import hashlib
-hashlib.sha256(b"Texas").hexdigest()[:16]     # '4b95ce6272018a31' (verified)
-hashlib.sha256(b"Texas.").hexdigest()[:16]    # 'bf77dfd977a6a21c': one character more, an unrelated output (verified)
-```
+TODO: an R demo with Lecture 9's simulated million rows: fit on samples of size $10^3, 10^4, 10^5, 10^6$, plot the estimate with its CI against $n$ on a log scale, and add the true value.
 
-## The birthday problem: how soon do collisions happen?
+## Simple random samples
 
-Theory (chalkboard). Hash $n$ keys uniformly into $m$ possible values. The number of pairs is $\binom{n}{2} \approx n^2/2$ and each pair collides with probability $1/m$, so
+### In SQL
 
-$$
-P(\text{at least one collision}) \approx 1 - e^{-n^2 / (2m)}.
-$$
+* `TABLESAMPLE BERNOULLI (1) REPEATABLE (52002)`: each row kept independently with probability 1%, as in Lecture 4's `covid_1pct`. The sample size is random, around 1%.
+* `TABLESAMPLE SYSTEM (1)`: keeps whole 8 KB pages, so it is much faster but *not* a simple random sample (rows on the same page come together, like a cluster sample).
+* `ORDER BY random() LIMIT n`: an exact sample size, but it sorts the whole table.
 
-A collision becomes likely around $n \approx \sqrt{m}$, far sooner than intuition says (23 people for a shared birthday, $m = 365$).
+TODO: compare the three on `daily_counts` with `EXPLAIN ANALYZE` (time) and with the spread of an estimate over repeated samples (quality).
 
-| Hash size          | $m$       | 50% chance of a collision at  | covid's 884,737 rows                     |
-|:-------------------|:----------|:------------------------------|:-----------------------------------------|
-| 32 bits            | $2^{32}$  | about 77,000 keys             | a collision is certain                   |
-| 256 bits (SHA-256) | $2^{256}$ | about $4 \times 10^{38}$ keys | about $10^{-54}$ even for $10^{12}$ keys |
+### From a stream: reservoir sampling
 
-(Numbers verified.) So a 32-bit hash is fine for *spreading* rows into buckets, where collisions are expected and handled, but never as a row's *identity*. For identity use a 256-bit cryptographic hash, where collisions never happen in practice.
+How do you draw a sample of exactly $k$ rows from a stream whose length you don't know in advance, in one pass, keeping only $k$ rows in memory? **Reservoir sampling**: keep the first $k$ rows; then the $i$-th row replaces a random one of the $k$ with probability $k/i$. At every moment the reservoir is a simple random sample of the rows seen so far.
 
-TODO: an R simulation that hashes $n$ random keys into $m$ buckets many times and compares the collision rate with the formula. It suits a statistics audience: the formula is a Poisson approximation.
+TODO: the proof by induction (chalkboard, short), and a 10-line R or Python version run on covid.csv read line by line.
 
-## Two families for two jobs
+## Stratified samples
 
-+-------------------+-------------------+-------------------+---------------------+
-| Family            | Examples          | Used for          | Why                 |
-+:==================+:==================+:==================+:====================+
-| fast,             | MurmurHash,       | hash tables,      | very fast;          |
-| non-cryptographic | xxHash,           | partitioning,     | collisions are rare |
-|                   | Postgres's        | sketches          | enough and handled  |
-|                   | `hashtext`        |                   |                     |
-+-------------------+-------------------+-------------------+---------------------+
-| cryptographic     | SHA-256 (MD5 and  | checksums,        | nobody can          |
-|                   | SHA-1 are broken) | identity, git,    | construct a         |
-|                   |                   | Bitcoin,          | collision on        |
-|                   |                   | passwords         | purpose             |
-+-------------------+-------------------+-------------------+---------------------+
+TODO prose. Points:
 
-Gotcha for later: Python's built-in `hash()` of a string is **randomized per process** (for security), so it gives different answers in different runs. Never use it to partition or sample. Use `hashlib` or `zlib.crc32` instead.
+* Split the population into **strata** (e.g. states) and sample within each. Small strata are guaranteed to appear, and the variance falls when the strata differ from each other.
+* **Proportional allocation** vs **equal allocation** (oversampling small states). With unequal allocation every row carries a **weight**, $N_h / n_h$, and estimates must use it, or small states count as much as California.
+* In SQL: `row_number() OVER (PARTITION BY state ORDER BY random())`, then keep `rn <= n_h`. That is the window function from Lecture 6.
 
-# Hash tables
+TODO: state-level estimates from a 1% SRS vs a stratified sample of the same total size, repeated 200 times, comparing the spread for small states.
 
-Theory (chalkboard). TODO prose. Points:
+## Standard errors at scale
 
-* An array of $m$ **buckets**. A key goes into bucket `hash(key) % m`. Keys that collide share a bucket (a short list, "chaining").
-* With $n$ keys the **load factor** is $\alpha = n/m$, the expected number of keys per bucket. Keep $\alpha$ around 1 by growing the array, and a lookup costs $O(1)$ on average, independent of $n$.
-* Compare: a sorted array or B-tree index costs $O(\log n)$ per lookup, and sorting costs $O(n \log n)$.
+TODO prose. Points:
 
-Callbacks to what we already ran:
+* The ordinary bootstrap resamples $n$ rows $B$ times, which is $B$ times the work of one fit on all the data: hopeless at big $n$.
+* **Subsampling** ($m$ out of $n$ without replacement, with a $\sqrt{m/n}$ rescaling) and the **bag of little bootstraps** (Kleiner et al. 2014): bootstrap on small subsets, rescaled to size $n$, then average. Every piece is small and independent, so it runs in parallel (a Slurm job array, Lecture 12).
 
-* **`awk` arrays** (Lecture 2): `n[$3]++` is a hash table from state to count, which is why one pass over covid counts every state.
-* **`GROUP BY`**: Postgres's `HashAggregate` keeps one running total per group in a hash table, one pass, no sort.
-* **Hash Join** (Lectures 7 and 8): build a hash table on the smaller table's join key, then stream the bigger table past it, one $O(1)$ lookup per row. That is the `NR==FNR` two-pass `awk` program.
-* Python's `dict` and `set`, R's `environment`.
+TODO: BLB for the mean or an OLS coefficient on the simulated million rows, against the formula SE.
 
-TODO: a 15-line toy hash table in Python (a list of lists, `insert` and `lookup`) to make the buckets concrete, then `EXPLAIN` of the Lecture 7 all-states query to see `Hash Join` again.
+## Huge $n$: statistical vs practical significance
 
-# Cryptographic hashes: checksums and identity
+TODO prose. Points:
 
-## Checksums
+* With $n = 10^7$ almost every coefficient is "significant": a p-value measures whether an effect is exactly zero, and with enough data nothing is exactly zero.
+* Report **effect sizes** and confidence intervals, and ask whether the effect matters in the units of the problem.
+* TODO: a simulated example with a tiny true effect (e.g. slope 0.001 on a feature with SD 1) that gives $p < 10^{-10}$ at $n = 10^8$ but changes no prediction or decision.
 
-A file's SHA-256 is its fingerprint: change one byte and the fingerprint changes completely.
+## Not covered in the sampling unit
 
-```bash
-sha256sum covid.csv                       # compare with the value the data provider publishes
-scp covid.csv moriah:~/ && ssh moriah sha256sum covid.csv   # same fingerprint = arrived intact
-```
-
-TODO: R (`digest::digest(file = "covid.csv", algo = "sha256")`) and Python (`hashlib.file_digest`, Python 3.11+) versions.
-
-## Git
-
-A commit ID is the SHA-1 hash of the commit's contents, which include the hash of its parent commit. Changing any old commit changes its hash and therefore every hash after it, which is why history cannot be edited quietly. (Git is moving to SHA-256 because SHA-1 is broken.)
-
-## Rows: duplicates and changes
-
-Step back for a moment and name what you built in Lecture 9, from the shop's rows to a table that is ready for a model (raw tables, cleaning views, a final table). It is the essence of **ETL** and **ELT**. Both are names for a data pipeline that brings data from a source system to a database where it can be analyzed. Both have the same three steps, and they differ only in the order of the last two:
-
-* **Extract**: get the data out of its source (the shop's live database, a file, another company's server).
-* **Transform**: clean it, de-duplicate it, join it and compute the derived columns.
-* **Load**: store it in the destination database, which the analysts then query. This is "load" as in loading a truck: the database is what gets loaded. Importing a table into R / Python afterwards is not part of the name: that is using the pipeline's result.
-
-In **ETL** (Extract, Transform, Load) the data is transformed *before* it is loaded, by a program outside the database, so the database only ever holds the finished tables. In **ELT** (Extract, Load, Transform) the raw data is loaded first, exactly as it arrived, and transformed *inside* the database with SQL. Ours was ELT:
-
-+---------------+----------------------------------------------+---------------------------------------------+
-| Step          | What it means                                | Where it was in our course                  |
-+:==============+:=============================================+:============================================+
-| **Extract**   | get the data out of the source system        | the shop exported its transactions to a     |
-|               |                                              | file and you fetched it with `curl` (Lab 7) |
-+---------------+----------------------------------------------+---------------------------------------------+
-| **Load**      | put it, untouched, into the analysis         | `\copy retail_raw FROM 'retail.csv'`        |
-|               | database                                     | (Lab 7)                                     |
-+---------------+----------------------------------------------+---------------------------------------------+
-| **Transform** | clean, de-duplicate, join and featurize      | the views of Lab 7 and of Lecture 9, up to  |
-|               | inside the database                          | `order_model`                               |
-+---------------+----------------------------------------------+---------------------------------------------+
-
-Because the raw table is never edited and every transformation is a view on top of it, we could change a cleaning rule or add a feature without loading anything again.
-
-In Lecture 9 we pretended that the four retail tables were the shop's live tables, with the website inserting new rows into them. A real company does not run analysis views on the live website database, because heavy queries would slow the shop down. It copies the data out of that database (Extract) into a separate analysis database or warehouse (Load) on a schedule, and transforms it there.
-
-Hashing is what makes such a pipeline cheap to rerun as new data keeps arriving:
-
-Hash a whole row to compare rows cheaply. This finishes Lecture 7's deduplication unit: with a hash per row, "which rows are exact duplicates" and "which rows changed since the last load" are a `GROUP BY` and a join on one short column.
-
-```sql
--- one md5 per row of the Lecture 7 demo table (re-create covid_raw first) (untested)
-SELECT md5(row(r.*)::text) AS row_hash, count(*)
-  FROM covid_raw AS r
-  GROUP BY row_hash
-  HAVING count(*) > 1;                     -- the 3245 re-sent rows
-```
-
-TODO: a "changed rows" example: hash today's and yesterday's load, join on the key, and keep rows whose hashes differ.
-
-## Bitcoin
-
-Every transaction ID is a SHA-256 of a SHA-256 of the transaction's bytes, and every block's hash covers the previous block's hash, the same chain idea as git. The very first block's hash, computed from its 80-byte header:
-
-```{python}
-import hashlib
-header = bytes.fromhex(
-    "01000000" + "00" * 32                                                    # version, previous block (none)
-    + "3ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a"      # hash of its transactions
-    + "29ab5f49" + "ffff001d" + "1dac2b7c")                                   # time, difficulty target, nonce
-hashlib.sha256(hashlib.sha256(header).digest()).digest()[::-1].hex()
-# '000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f' (verified)
-```
-
-It starts with many zeros on purpose. **Mining** ("proof of work") means trying nonces until the hash falls below a target. Nobody can do better than guessing, so each try succeeds with probability $p$ and the number of tries is **geometric** with mean $1/p$:
-
-```{python}
-import time
-for k in (4, 5):                                  # require k leading zero hex digits: p = 16^-k
-    start, nonce = time.time(), 0
-    while not hashlib.sha256(f"block data {nonce}".encode()).hexdigest().startswith("0" * k):
-        nonce += 1
-    print(k, nonce, round(time.time() - start, 2))
-# 4 110734 0.11   and   5 2021452 1.86 on a laptop (verified); means 16^4 = 65,536 and 16^5 = 1,048,576
-```
-
-Each extra zero multiplies the expected work by 16. Real Bitcoin requires about 19 zero hex digits, so the whole network tries around $10^{20}$ hashes per second.
-
-TODO: tie to the BTC tables once they are loaded (txid as the primary key; following inputs to earlier outputs is the self-join of Lecture 8).
-
-# Hashing to split work and to sample
-
-## Partitioning
-
-`hash(key) % k` sends every row with the same key to the same one of $k$ workers, with about $n/k$ rows each. Then each worker can `GROUP BY` its share alone, and no group is split between workers. This is the "shuffle" of MapReduce and Spark, and a Slurm job array (Lecture 8) can do it with `SLURM_ARRAY_TASK_ID`:
-
-```bash
-# task t of 10 keeps the counties whose hash mod 10 equals t-1 (untested sketch)
-python -I partition.py covid.csv --tasks 10 --task "$SLURM_ARRAY_TASK_ID"
-```
-
-TODO: write `partition.py` with `zlib.crc32((state + county).encode()) % k`, and note why `hash()` must not be used here (randomized per process).
-
-## Reproducible samples
-
-Keep the rows whose hash falls in the first 1% of the range. Unlike `random()` or `TABLESAMPLE`, this is the **same** 1% on every run, on every machine and in every table, so a sample of `counties` and a sample of `daily_counts` contain the same counties and still join.
-
-```sql
--- a 1% sample of counties, and all of their daily counts (untested)
-SELECT *
-  FROM daily_counts
-  WHERE abs(hashtext(county_id::text)::bigint) % 100 = 0;   -- ::bigint first: abs() of the smallest int4 overflows
-```
-
-This leads into the sampling lecture: sampling by a hashed *unit* (county, customer, user) keeps every row of a sampled unit, which is cluster sampling.
-
-# Sketches: answers in tiny memory
-
-Hash functions make it possible to answer some questions about a stream of any length with a fixed, small amount of memory, at the price of a small, known error.
-
-## Bloom filter: "have I seen this before?"
-
-TODO prose. A bit array of $m$ bits and $k$ hash functions. Insert sets $k$ bits; a lookup checks them. Never a false "no", and a false "yes" with probability about $(1 - e^{-kn/m})^k$. Used for "is this username taken", "is this URL known to be malicious", and by databases to skip files that cannot contain a key.
-
-TODO: a 20-line Python Bloom filter over the covid county names; measure the false positive rate against the formula.
-
-## HyperLogLog: "how many distinct values?"
-
-`count(DISTINCT x)` must remember every distinct value. HyperLogLog remembers only, per bucket of hash values, the longest run of leading zeros seen: seeing a hash that starts with 20 zeros suggests about $2^{20}$ distinct values. A few kilobytes estimate counts in the billions.
-
-DuckDB has it as `approx_count_distinct` (verified, DuckDB 1.5.6, covid.csv):
-
-| Column                        | `count(DISTINCT ...)` | `approx_count_distinct(...)` | Error |
-|:------------------------------|----------------------:|-----------------------------:|------:|
-| `county \|\| state`           | 3,273                 | 2,531                        | −23%  |
-| `fips`                        | 3,218                 | 2,848                        | −11%  |
-| `date`                        | 346                   | 378                          | +9%   |
-| `county \|\| state \|\| date` | 884,737               | 1,051,997                    | +19%  |
-
-That is a bigger error than HyperLogLog's textbook ~1-2%: DuckDB keeps a very small sketch. Worth showing as is: "approximate" must come with a measured error, and you only know it by checking against the exact answer on data where you can afford to. Postgres has no built-in HyperLogLog (the `hll` extension adds one). TODO: check whether a larger sketch is available or compare with Python's `datasketch`.
-
-## Count-Min sketch: "how often has this value appeared?"
-
-TODO, one paragraph: a small grid of counters, $d$ hash functions, report the minimum; it overestimates, never underestimates. Used for "top-k" and heavy hitters in streams.
-
-# Not covered
-
-* How hash functions are built inside, and cryptographic proofs.
-* Consistent hashing (how distributed databases add machines without moving every key). One sentence.
-* MinHash and locality-sensitive hashing: "find similar items without comparing all pairs". They come back in the nearest neighbors lecture.
-
-
-
-# Crash course in Slurm and scheduling jobs on a shared supercomputer
-
-This topic will not be tested. But you will need to know something about this topic to do your lab assignment.
-
-In Lecture 4 we saw that `moriah-gw` is only the **login node**, the compute which serves as a small vestibule opening into the grand hall. And the login node caps you at 30% of one core. The real work happens in the grand hall, the **compute nodes**, which you never `ssh` into directly. Instead you ask the **scheduler** for resources and it gives you a piece of the grand hall letting you run your work there when the space if available. 
-
-On Moriah the scheduler is **Slurm**, and so is it on most university and national clusters in the world. **Slurm** ("Simple Linux Utility for Resource Management") is free, open-source software that manages a cluster's shared compute nodes. Its code is on GitHub at <https://github.com/SchedMD/slurm>, under the **GPL v2** ("version 2 or any later version"), the same copyleft license as the Linux kernel and `git` (Lecture 2). 
-
-Slurm keeps a **queue** of the jobs everyone has submitted, decides which job runs on which node and when, gives each job the cores, memory and time it asked for and no more, and stops the job when its time runs out. The idea is that of a restaurant with a waiting list. You tell the host how many seats you need (cores), how much table space (memory), and how long you'll stay (time). The host puts you in the queue and seats you when a table that big opens up. You don't pick the table. If you overstay your time, you are thrown out.
-
-A few words:
-
-* A **job** is one request for resources plus the commands to run with them. Every job gets a number, the **job ID**.
-* A **node** is one computer in the cluster. A job runs on one (or more) nodes.
-* A **partition** is a named group of nodes with its own limits (e.g. a short queue, a GPU queue). If you don't name one, you get the default.
-* The **queue** is the list of all jobs that are waiting or running.
-
-We will use three commands:
-
-* `sbatch`: submit a script to run *later*, in the background. You get your prompt back immediately. This is how you run real work.
-* `srun`: run a command on a compute node *now* and wait for it, with its output in your terminal. Good for quick tests and interactive sessions.
-* `squeue`: look at the queue to see your jobs and their state.
-
-And one more to clean up: `scancel` kills a job.
-
-## Look around first
-
-```bash
-ssh moriah
-hostname
-sinfo -s #gives detailed information about the cluster
-```
-
-The output of `sinfo` will be something like this:
-
-```
-PARTITION  AVAIL  TIMELIMIT   NODES(A/I/O/T) NODELIST
-catfish-k     up 7-00:00:00          5/0/0/5 catfish-[01-05]
-catfish       up 7-00:00:00          5/0/0/5 catfish-[01-05]
-salmon-k      up 7-00:00:00         9/0/1/10 salmon-[01-10]
-salmon        up 7-00:00:00         9/0/1/10 salmon-[01-10]
-goldfish-k    up 7-00:00:00          1/0/0/1 goldfish-01
-goldfish      up 7-00:00:00          1/0/0/1 goldfish-01
-dogfish-k     up 7-00:00:00          0/0/2/2 dogfish-[01-02]
-dogfish       up 7-00:00:00          0/0/2/2 dogfish-[01-02]
-glacier-k     up 7-00:00:00        37/0/1/38 glacier-[01-38]
-glacier*      up 7-00:00:00        37/0/1/38 glacier-[01-38]
-```
-
-Let's explain these columns
-
-* PARTITION is a named queue with its own rules, pointing at a set of nodes. The rules cover things like the maximum time, who may submit, priority, and whether jobs can be preempted. Because it's a rule set and not the hardware itself, two partitions can point at the same machines:
-- salmon and salmon-k are the same 10 physical machines with two different sets of rules.
-- glacier and glacier-k are both the same 38 machines.
-* AVAIL whether the queue is available (up = yes, down = no, drain = no, inact = no)
-* TIMELIMIT is the timelimit e.g. 7-00:00:00 denoted 7 days, 0 hours, the longest time a job may ask for in this partition using the "--time" specificiation
-* NODES(A/I/O/T) is the availability status about the machines in the queue e.g. 37/0/1/38.
-  - Allocated: 37 nodes are running at least one job.
-  - Idle: 0 nodes are completely unused.
-  - Other: 1 node is unavailable, usually down, drained for maintenance, or failed.
-  - Total: 38 nodes.
-* NODELIST is the names of the actual machines e.g. glacier-01 through glacier-38.
-
-```bash
-squeue | head -n 5      # info for the first five jobs running on moriah
-squeue | wc -l          # how many jobs are in the whole queue right now
-squeue -u $USER         # just mine (none yet)
-```
-
-`squeue` columns are mostly self explanatory: `JOBID`, `PARTITION`, `NAME` (the name the user gave to their job), `USER` (name of the user), `ST` (current state of the job), `TIME` (how long it has been running), `NODES` and `NODELIST(REASON)`. The states you will see the most are `PD` (pending, waiting in line) and `R` (running). When a job is pending, the last column says the reason why, e.g. `(Resources)` means it is waiting for a free spot and `(Priority)` means others are ahead of you.
-
-## `srun`: execute one bash command on a compute node right now
-
-```bash
-srun hostname                          # not moriah-gw! A compute node ran it
-```
-
-You'll see something like:
-
-```
-srun: job 46637257 queued and waiting for resources
-srun: job 46637257 has been allocated resources
-glacier-14
-```
-
-That job "46637257" is the job_id given to our command. The "glacier-14" is the output of `hostname`. This means we successfully queued our first supercomputer job and all it did was tell use which computer it got allocated to.
-
-We can ask for any number of cores and memory we wish. Let's check it actually gives us what we request: 
-
-```bash
-srun --cpus-per-task=4 nproc           # 4: you get the number of cores you asked for
-srun --cpus-per-task=8 nproc           # 8: you get the number of cores you asked for
-srun --mem=2G --time=00:05:00 bash -c 'numfmt --to=iec < /sys/fs/cgroup/memory$(grep :memory: /proc/self/cgroup | cut -d: -f3 | sed "s|/step.*||")/memory.limit_in_bytes'  #2.0GB: you get the amount of memory you asked for
-srun --mem=7G --time=00:05:00 bash -c 'numfmt --to=iec < /sys/fs/cgroup/memory$(grep :memory: /proc/self/cgroup | cut -d: -f3 | sed "s|/step.*||")/memory.limit_in_bytes'  #7.0GB: you get the amount of memory you asked for
-```
-
-Let's redo the experiment testing how long it takes to add the numbers 1 + 2 + ... + 10,000,000 together on both the gateway node and the compute cluster
-
-```bash
-time python3 -c "sum(range(10**7))"         # on the login node, metered to 30% of a core
-srun bash -c 'time python3 -c "sum(range(10**7))"'    # on a compute node, a full core
-```
-
-The real time for gateway is ~3s and on compute it's ~0.2s.
-
-To get an interactive shell on a compute node (to poke around, test code, etc.) ask for a pseudo-terminal with `--pty`:
-
-```bash
-srun --cpus-per-task=2 --mem=4G --time=00:30:00 --pty bash
-hostname       # we are on a compute node now
-nproc          # 2
-exit           # give the resources back! The job ends when the shell ends
-```
-
-Always `exit` when you are done. While the shell is open you hold those cores and nobody else can use them, even if you are off getting coffee.
-
-## `sbatch`: submit a job script
-
-For anything that takes a while, you don't want to sit and wait. You write a **job script**: a regular bash script which specifies a job that runs in the background (think like runnning something on tmux). After the standard shebang line, the top lines of the bash script starting with `#SBATCH` are the resource request. Bash ignores them (they start with `#` so they are comments). But they are not comments to `sbatch` who reads them carefully.
-
-```bash
-mkdir -p ~/slurm_demo
-cd ~/slurm_demo
-cat > hello_job.sh << 'EOF'
-#!/bin/bash
-#SBATCH --job-name=hello
-#SBATCH --time=00:05:00
-#SBATCH --cpus-per-task=1
-#SBATCH --mem=1G
-#SBATCH --output=hello_%j.out
-
-echo "Job $SLURM_JOB_ID started on $(hostname) at $(date)"
-echo "I was given $SLURM_CPUS_PER_TASK cores"
-sleep 60
-python3 -c "print(sum(range(10**8)))"
-echo "Done at $(date)"
-EOF
-bash -n hello_job.sh #ensure it parses
-ls -alh
-```
-Note: no need to `chmod` the script for execution as `sbatch` doesn't run your file in place. It reads its contents and sends the contents to Slurm, and Slurm writes that copy out on the compute node with its own permissions and runs it there. The execute bit on your original file never comes into play.
-
-The request lines:
-
-* `--job-name`: a name so you recognize it in `squeue`.
-* `--time`: the wall clock limit, `HH:MM:SS` (or `D-HH:MM:SS`). When it runs out, Slurm kills the job, finished or not. Ask for a bit more than you need: asking for less gets you scheduled sooner but asking for too little loses all the work.
-* `--cpus-per-task`: how many cores.
-* `--mem`: how much memory. Go over it and the job is killed with an "out of memory" (`OOM`) error.
-* `--output`: where the job's stdout and stderr go, since there is no terminal to print to. `%j` is replaced by the job ID so each run gets its own file.
-
-Slurm hands the script information through environment variables that all start with `SLURM_`, e.g. `$SLURM_JOB_ID` and `$SLURM_CPUS_PER_TASK`.
-
-Now submit it:
-
-```bash
-sbatch hello_job.sh
-# Submitted batch job 46637001       <- your job ID
-squeue -u $USER                      # PD then R
-squeue -u $USER                      # run it again a few times... or:
-watch -n 1 squeue -u $USER           # refreshes every second, Ctrl+C to stop watching (not the job!)
-ls                                   # hello_<jobid>.out appears once it starts
-tail -f hello_*.out                  # follow the output live, Ctrl+C to stop
-squeue -u $USER                      # should be done now
-```
-
-You can log out right after `sbatch` and the job keeps going: it doesn't belong to your terminal at all. This is the real answer to the "how do I keep a long job running after I log out" question from Lecture 5 (`tmux` / `nohup` are for the login node; on a cluster, long jobs go to the scheduler).
-
-You can also pass your own settings into the script through environment variables put before `sbatch` (they get copied into the job). This is how `KEEP_ALIVE=1 sbatch pg_job.sh` works below.
-
-## `scancel`: kill a job
-
-```bash
-sbatch hello_job.sh
-squeue -u $USER          # note the JOBID
-scancel 46637002         # use your job ID
-scancel -u $USER         # careful: cancels ALL your jobs
-```
-
-## After the job: what happened?
-
-```bash
-cat hello_*.out
-sacct -u $USER --starttime today --format=JobID,JobName,State,Elapsed,MaxRSS,ExitCode
-```
-
-`sacct` is the history of your jobs (`squeue` only shows jobs that are still pending or running). `State` is `COMPLETED`, `FAILED`, `CANCELLED`, `TIMEOUT` or `OUT_OF_MEMORY`. `MaxRSS` is the most memory the job actually used, which is how you learn what to put in `--mem` next time.
-
-## Slurm job arrays: one script, many tasks
-
-Much of the work in this course is the same computation repeated many times on different pieces: one bootstrap replicate per random seed, one model per setting of its tuning parameters, one simulation per scenario, one file per state. The pieces never need anything from each other. This is called **embarrassingly parallel** work, and for it Slurm has **job arrays**. A **Slurm job array** is one `sbatch` of one job script that Slurm runs as many separate **tasks**, each a normal job with its own node, cores and output file. The tasks differ only by one number: Slurm gives each task its **task ID** in `$SLURM_ARRAY_TASK_ID`, and the script uses it to choose its piece of the work.
-
-Here each task estimates $\pi$ from a million random points in the unit square (the share that falls inside the quarter circle is about $\pi/4$), using its task ID as the random seed so that every task draws different points:
-
-```bash
-cd ~/slurm_demo
-cat > pi_job.sh << 'EOF'
-#!/bin/bash
-#SBATCH --job-name=pi
-#SBATCH --array=1-10%5
-#SBATCH --time=00:05:00
-#SBATCH --cpus-per-task=1
-#SBATCH --mem=1G
-#SBATCH --output=pi_%A_%a.out
-
-python3 -c "
-import random
-random.seed($SLURM_ARRAY_TASK_ID)
-n = 10**6
-hits = sum(random.random()**2 + random.random()**2 < 1 for _ in range(n))
-print($SLURM_ARRAY_TASK_ID, hits, n)
-"
-## `srun` inside a running job
-
-One last trick that we need for postgres: `srun --jobid=<id>` runs a new command *inside a job that is already running*, on its node, with its resources. Normally Slurm would wait until the job's cores are free, so we add `--overlap` to share them with what is already running there.
-
-```bash
-sbatch hello_job.sh                                    # sleeps for 60 sec
-squeue -u $USER                                        # wait until it says R
-srun --jobid=46637687 --overlap hostname               # the same node the job is on
-srun --jobid=46637687 --overlap --pty bash             # a shell inside the job
-ps -u $USER                                            # you can see the job's sleep
-exit
-```
-
-## Our course's limits on moriah
-
-All of us share one Slurm account, `course-52002-26`. Its limits apply to **everyone's running jobs added together, at the same moment**:
-
-* at most **647 cores**
-* at most **15 GPUs** (we won't be using these)
-* at most **~6,250 GB of memory**
-
-Each of us, separately:
-
-* at most **2 interactive jobs** open at once (`srun --pty bash`, and every `srun --jobid=... --overlap --pty psql` counts too). A third one waits until you `exit` one.
-* up to 20,000 jobs submitted at once, and at most 7 days per job (the partition limit).
-
-There is **no budget** of CPU hours to run out of. Using a lot only lowers your priority for a while (`sshare -U` shows your `FairShare`, from 0 to 1, where higher is better). There is also no per-person cap, so a few greedy requests can use up the class's 647 cores and leave everyone else in `PD` with reason `(AssocGrpCpuLimit)` or `(AssocGrpMemLimit)`. Ask for modest resources (≤ 4 cores and ≤ 8G is plenty for this course).
-
-Check them yourself:
-
-```bash
-sshare -U
-sacctmgr show assoc account=course-52002-26 user=$USER format=Account%20,User%12,GrpTRES%60,MaxSubmit
-```
-
-The summary of the rules:
-
-1. Never run heavy work on the login node.
-2. Quick test or interactive work: `srun` (with `--pty bash` for a shell, and `exit` when done).
-3. Real work: write a job script and `sbatch` it.
-4. Check on it with `squeue -u $USER`, kill it with `scancel`, look back with `sacct`.
-5. Ask for what you need (`--time`, `--cpus-per-task`, `--mem`), a bit more to be safe, but not much more: big requests wait longer and keep others out.
-
-## Slurm under other names: AWS, Kubernetes and friends
-
-After you graduate you may never see Slurm again, unless you work in academia, a national lab or a pharma / biotech company running its own cluster. In industry the compute usually lives in the cloud: **AWS Batch** (Amazon), **Google Cloud Batch**, **Azure Batch**, **Kubernetes**, **Databricks** jobs, etc. The good news is that they are all schedulers solving the same problem, and the ideas you just learned carry over.
-
-## Using postgres on moriah for this class
-
-```bash
-#let's navigate to my class home directory (not ~)
-cd /sci/courses/2026/52002/$USER
-pwd
-#there's a job that we can use to run postgres located in our class's shared directory
-less /sci/courses/2026/52002/shared/pg_job.sh
-KEEP_ALIVE=1 sbatch --time=02:00:00 ../shared/pg_job.sh #this starts the postgres server for you inside the compute cluster
-squeue -u $USER #ensure it's working
-export pg_job_id=46639943 #save the job_id for convenience as we'll reference it later
-```
-
-This job (which the HURCS people wrote for us) starts the postgres server in the cluster. By default it lives for two hours. Data persists in our local directories, so if it expires and kicks you out, your data survives. You can make it longer if you care by using ` --time=04:00:00`. The maximum time is 7 days. But you will be billing the class if it's idle. So just keep it on the default two hours.
-
-The server is running, how do we connect to it? We can use `srun` to connect a terminal inside a running job:
-
-```bash
-srun --jobid=${pg_job_id} --overlap --pty psql -h /tmp/pg_${USER}_${pg_job_id} classdb
-```
-
-Now we're inside postgres running on the cluster. It is here you will be doing some database work on the homework. We are using a database called `classdb` because we called `psql classdb`. Let's see how we're set up:
-
-```sql
-\conninfo
--- expected
-\l
--- the usual defaults + classdb
-\dt
--- no tables yet
-\timing on
---let's build a throwaway table
-CREATE TABLE students (
-  id       integer,
-  name     text,
-  born     date,
-  height   double precision,
-  enrolled boolean
-);
---and add a few rows
-INSERT INTO students VALUES
-  (1, 'Noa',   '2003-04-17', 1.68, true),
-  (2, 'Amir',  '2002-11-02', 1.81, true),
-  (3, 'Yael',  '2004-01-29', 1.62, false),
-  (4, 'Omer',  '2003-08-09', NULL, true);
---check they are there
-SELECT * FROM students;
-\dt
--- now students is listed
-\q
-```
-
-We left postgres. Is our data gone? No... it's actually saved to our class home directory
-
-```bash
-ls -alh pgdata/
-```
-
-Where is it exactly? The postgres file system is beyond the scope of the course. But it's there.
-
-Our postgres job started with `sbatch` is still running so we can reconnect into the job within our two hour limit:
-
-```bash
-srun --jobid=${pg_job_id} --overlap --pty psql -h /tmp/pg_${USER}_${pg_job_id} classdb
-```
-
-And now let's make sure our data is still there:
-
-```sql
-SELECT * from students;
-```
-
-This verifies the database data persists on our filesystem. Let's now clean it up since it was just a demo:
-
-```sql
-DROP TABLE students;
-\dt
-\q
-```
-
-Once your're done with your work session, be *considerate* to everyone else in the class (and everyone else on the cluster) and shutdown your postgres server. Do that don't downwith `scancel`:
-
-```bash
-scancel ${pg_job_id} 
-```
-
+* Survey sampling in depth (multi-stage designs, nonresponse, calibration weights).
+* Importance sampling and MCMC.
+* Active learning (choosing which rows to label).

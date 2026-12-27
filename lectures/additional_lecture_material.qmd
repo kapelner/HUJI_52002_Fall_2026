@@ -1,5 +1,5 @@
 ---
-title: "Lecture 13: Data Lakes, NoSQL and Ethics (draft)"
+title: "Additional Lecture Material: Data Lakes, Warehouses, dbt, NoSQL and Ethics (draft)"
 subtitle: "Big Data Algorithms"
 format:
   html:
@@ -10,7 +10,12 @@ format:
     embed-resources: true
 ---
 
-This section was moved here from Lecture 3 (and then Lecture 4) because it only makes sense after we have covered databases; it assumes the Lecture 3 sections on tabular data, data types and Parquet.
+::: {.callout-note}
+## Not covered on the exam
+Nothing in this document is covered in class or on the exam. These are "nice to have" topics for you to read on your own.
+:::
+
+This material was moved here from Lecture 3 (and then Lecture 4) because it only makes sense after we have covered databases; it assumes the Lecture 3 sections on tabular data, data types and Parquet.
 
 # Beyond tables: unstructured data and data lakes
 
@@ -73,7 +78,7 @@ Newer systems blur the line. A **lakehouse** (Delta Lake and Iceberg, from the P
 
 # Spark, by hand: a `GROUP BY` across many machines
 
-A Slurm job array (the Slurm lecture) only fits work whose pieces never need each other. A `GROUP BY` is not like that: the Texas rows are spread through the whole file, so whichever machine adds up Texas needs rows that every other machine has read. **Spark** (Apache 2.0, like Kafka below) is the standard engine for running SQL-style work like this across many machines. Its central trick is the **shuffle**: every machine sends each of its rows to the machine responsible for that row's key, which is the `hash(key) % R` partitioning of the hashing lecture.
+A Slurm job array (Lecture 12) only fits work whose pieces never need each other. A `GROUP BY` is not like that: the Texas rows are spread through the whole file, so whichever machine adds up Texas needs rows that every other machine has read. **Spark** (Apache 2.0, like Kafka below) is the standard engine for running SQL-style work like this across many machines. Its central trick is the **shuffle**: every machine sends each of its rows to the machine responsible for that row's key, which is the `hash(key) % R` partitioning of Lecture 12.
 
 To see what Spark does, we build the same thing ourselves on moriah, out of two job arrays and the shared disk. The query is one from Lecture 5:
 

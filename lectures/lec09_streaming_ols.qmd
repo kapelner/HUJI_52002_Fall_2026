@@ -646,7 +646,7 @@ SELECT (SELECT count(*) FROM customers)     AS customers,
 -- use CTRL+C to stop 
 ```
 
-**Terminal 1: the shop.** A Python script plays the website. Each new order is a copy of a random real order (the same country, products, prices and quantities) with a new invoice number `S000001`, `S000002`, ... and the current time, and one order in ten comes from a brand-new customer. So three of the normalized tables grow, `customers`, `invoices` and `invoice_lines`, at about 10 rows per second:
+**Terminal 2: the shop.** A Python script plays the website. Each new order is a copy of a random real order (the same country, products, prices and quantities) with a new invoice number `S000001`, `S000002`, ... and the current time, and one order in ten comes from a brand-new customer. So three of the normalized tables grow, `customers`, `invoices` and `invoice_lines`, at about 10 rows per second:
 
 ```bash
 cd $HOME/workspace/HUJI_52002_Fall_2026/lectures/scripts/lec09

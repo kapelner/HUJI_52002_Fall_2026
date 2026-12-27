@@ -21,24 +21,12 @@ There are heavy tech requirements for this class. I have tried to make a complet
 * [Lab 2, due Oct 30 16:59](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/labs/lab02.qmd) pushed to your github repo
 * [Lab 1, due Oct 21 23:59](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/labs/lab01.qmd) pushed to your github repo
 
-
-## Theory Homeworks
-
-None released yet
-
-<!--  
-* Homework 5 [(download)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/homeworks/hw05/hw05t.pdf?raw=true) [(view)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/homeworks/hw05/hw05t.pdf) (due Oct 17 23:59 pushed to your github repo)
-* Homework 4 [(download)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/homeworks/hw04/hw04t.pdf?raw=true) [(view)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/homeworks/hw04/hw04t.pdf) (due Oct 17 23:59 pushed to your github repo)
-* Homework 3 [(download)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/homeworks/hw03/hw03t.pdf?raw=true) [(view)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/homeworks/hw03/hw03t.pdf) (due Oct 17 23:59 pushed to your github repo)
-* Homework 2 [(download)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/homeworks/hw02/hw02t.pdf?raw=true) [(view)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/homeworks/hw02/hw02t.pdf) (due Oct 17 23:59 pushed to your github repo)
-* Homework 1 [(download)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/homeworks/hw01/hw01t.pdf?raw=true) [(view)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/homeworks/hw01/hw01t.pdf) (due Oct 17 23:59 pushed to your github repo) -->
-
 ## Lectures
 
 <!-- 
-* [Lecture 13: Data Lakes, NoSQL and Ethics](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/lectures/lec13_data_lakes_nosql_ethics.qmd)
-* [Lecture 11: Sampling](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/lectures/lec11_sampling.qmd)
-* [Lecture 10: Streaming Logistic Regression](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/lectures/lec10_streaming_logistic_regression.qmd)-->
+* [Additional Lecture Material: Data Lakes, Warehouses, dbt, NoSQL and Ethics](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/lectures/additional_lecture_material.qmd)
+* [Lecture 12: Hashing, Slurm, Dimension Reduction and Nearest Neighbors](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/lectures/lec12_hashing_slurm_dimension_reduction_neighbors.qmd)
+* [Lecture 10: Streaming Logistic Regression, Trees, XGBoost and Sampling](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/lectures/lec10_streaming_logistic_regression.qmd)-->
 * Lecture 9: Streaming Algorithms and OLS [(qmd)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/lectures/lec09_streaming_ols.qmd) [(pdf)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/lectures/lec09_streaming_ols.pdf)
 * Lecture 8: Joins, Database Drivers, Statistical Modeling [(qmd)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/lectures/lec08_joins_db_drivers_modeling.qmd) [(pdf)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/lectures/lec08_joins_db_drivers_modeling.pdf)
 * Lecture 7: Data Cleaning, Multiple Tables and Intro to Joins [(qmd)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/lectures/lec07_cleaning_multiple_tables_joins.qmd) [(pdf)](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/lectures/lec07_cleaning_multiple_tables_joins.pdf)

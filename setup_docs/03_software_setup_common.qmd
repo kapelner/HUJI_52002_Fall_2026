@@ -64,7 +64,7 @@ Install the R packages we use in the course:
 ```bash
 Rscript -e 'install.packages(c("tidyverse", "data.table", "R.utils",
   "arrow", "duckdb", "RPostgres", "bench", "profvis", "httr2", "digest",
-  "future", "furrr", "xgboost", "lightgbm",
+  "future", "furrr", "ranger", "xgboost", "lightgbm",
   "knitr", "rmarkdown", "reticulate"))'
 ```
 
@@ -73,7 +73,7 @@ The packages listed need many others, so well over a hundred packages are instal
 ```bash
 Rscript -e 'suppressMessages({library(tidyverse); library(data.table)
   library(arrow); library(duckdb); library(RPostgres); library(xgboost)
-  library(lightgbm); library(reticulate)})
+  library(ranger); library(lightgbm); library(reticulate)})
   cat("ok\n")'
 ```
 
