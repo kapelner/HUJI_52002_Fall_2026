@@ -1,0 +1,400 @@
+---
+title: "Lab 9"
+subtitle: "Big Data Algorithms"
+author: "YOUR NAME HERE"
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    number-sections: false
+    code-copy: true
+    embed-resources: true
+execute:
+  eval: false
+---
+
+::: {.callout-warning}
+## Ground rules
+* Leave the "#TODO text [question text] text" line and start a new line underneath and write your answers on that new line
+* Write each SQL statement (or Python / R code) underneath its `#TODO` line, and below it paste the answer you got (or, if it is long, the first few rows).
+* Where there is a Python chunk and an R chunk, do only ONE of the two and leave the other as it is. You may switch languages between questions.
+* Use only what we covered in Lectures 4 through 9.
+:::
+
+This lab reinforces Lecture 9 (`lectures/lec09_streaming_ols.qmd`) and continues on the `retail` database of Labs 7 and 8. You will turn the normalized tables into a table that a model can use, compute ordinary least squares (OLS) yourself, work out what it costs in time and memory, and then compute it as a streaming algorithm while new orders arrive. It ends with the beginning of logistic regression.
+
+# Part 0: Setup
+
+I'm assuming your private github repository for this class is in the following location. If not, please edit the location below:
+
+```bash
+export my_52002_repo="$HOME/workspace/HUJI_52002_Fall_2026"
+```
+
+Create a directory for this assignment, change into it, and download the two scripts of the lecture's demo:
+
+```bash
+mkdir -p $my_52002_repo/labs/09 && cd $my_52002_repo/labs/09
+curl -O https://raw.githubusercontent.com/kapelner/HUJI_52002_Fall_2026/main/lectures/scripts/lec09/add_orders.py
+curl -O https://raw.githubusercontent.com/kapelner/HUJI_52002_Fall_2026/main/lectures/scripts/lec09/ols_batch_vs_stream.R
+```
+
+You need the four normalized tables of Lab 7. Open the database:
+
+```bash
+psql retail
+```
+
+And turn on the flags: 
+
+```sql
+\timing on
+\pset pager off
+```
+
+# Prediction or inference?
+
+No code here. Recall $y = f(x_1, \ldots, x_p) + \delta$ and $y = g(x_1, \ldots, x_p) + e$.
+
+#TODO [For each of these two requests from the shop, say whether it is prediction or inference and why: (1) "How much will tomorrow's orders be worth?" (2) "Do orders on Sundays have a different value than orders on other days?" <2pts>]
+
+#TODO [For which of the two requests is it fine if $g$ is so complicated that nobody can read it? Why is it not fine for the other one? <2pts>]
+
+#TODO [The residuals $e$ have three sources: ignorance, misspecification and estimation. Say which one gets smaller when we (1) get many more orders of the same kind, (2) add a column to the table that says whether the customer had a discount coupon, (3) replace a linear model by one that can bend to follow $f$. <3pts>]
+
+# Part 1: From raw tables to a model's table
+
+Go to the section "Review: The Whole Pipeline" in Lecture 9 and run its four `CREATE VIEW` statements: `invoices_clean`, `invoice_lines_clean`, `products_clean` and `order_model`. `invoices_clean` has 134 more rows than `order_model`, although `order_model` has one row per order.
+
+```sql
+#TODO [write a query that uses a LEFT JOIN to count the invoices of invoices_clean that are not in order_model (you should get 134) <2pts>]
+```
+
+#TODO [How can an invoice be in `invoices_clean` but not in `order_model`? Which operation dropped it? <2pts>]
+
+Now follow one order through the pipeline:
+
+```sql
+#TODO [write a query that lists every line of invoice '547941' from the raw tables invoice_lines and products. Output stock_code, unit_price, quantity and quantity * unit_price (you should get 2 rows) <2pts>]
+#TODO [write a query that shows the row of invoice '547941' in order_model (you should get 1, 1, 0, 0 and 7.0188...) <1pts>]
+```
+
+#TODO [Which columns of `order_model` are derived features, and which are raw columns used as they are? <2pts>]
+
+#TODO [Suppose we replace the dummy `is_uk` by the full `country` column. The orders in `order_model` come from 37 different countries. How many dummy columns does `country` become, and what is $p$ then? <3pts>]
+
+#TODO [Suppose the shop also stores the size of each customer's company as `small`, `medium` or `large`. What type of data is this feature? Give the two ways to turn this column into numbers, and say how many columns each of them adds. <2pts>]
+
+#TODO [We want to *predict* the value of a customer's next order at the moment the customer logs in to the website. Which feature of `order_model` could we not use, and why? What is this mistake called? <2pts>]
+
+# Part 2: Your own model table
+
+The lecture mentions an alternative analysis: make the *customer* the unit, with one row per customer. Now you build it. The question is: *do our UK customers spend a different amount in total than our customers outside of the UK?*
+
++-------------------+---------------------------------------------------------------------+
+| Column            | Definition                                                          |
++:==================+:====================================================================+
+| `customer_id`     | the id of the row (metadata, not a feature)                         |
++-------------------+---------------------------------------------------------------------+
+| `is_uk`           | 1 if at least one of the customer's orders is from the              |
+|                   | `'United Kingdom'`, 0 otherwise                                     |
++-------------------+---------------------------------------------------------------------+
+| `n_orders`        | the number of different orders of the customer                      |
++-------------------+---------------------------------------------------------------------+
+| `n_products`      | the number of different products the customer ever ordered          |
++-------------------+---------------------------------------------------------------------+
+| `log_total_value` | the response $y$: the natural log of the sum of                     |
+|                   | `quantity * unit_price` over all lines of all the customer's orders |
++-------------------+---------------------------------------------------------------------+
+
+: The columns of `customer_model`.
+
+```sql
+#TODO [create the view customer_model with the five columns above, from the three clean views. Follow the structure of order_model: a derived table that joins and groups, and an outer query that takes the log. Hint for is_uk: a customer has many rows, so you need an aggregate. Hint: max((country = 'United Kingdom')::integer) is 1 if at least one of them is from the UK <6pts>]
+#TODO [write one query that gives the number of rows of customer_model and the number of UK customers in it (you should get 4334 and 3916) <1pts>]
+#TODO [show the rows of customers 12347, 12755 and 16692, to check your view against the table below <1pts>]
+-- you should get these three rows (log_total_value will have more decimals):
+--  customer_id | is_uk | n_orders | n_products | log_total_value
+--        12347 |     0 |        7 |        103 |          8.3687
+--        12755 |     0 |        2 |          4 |          8.2459
+--        16692 |     1 |        2 |          1 |          7.0264
+```
+
+#TODO [Why is `customer_model` a view and not a table? What happens to it when a new order arrives? <2pts>]
+
+# Part 3: Computing OLS yourself
+
+First on paper, for the regression of `log_total_value` on `is_uk`, `n_orders` and `n_products`:
+
+#TODO [What are $n$, $p$ and $p_0$ here? Give the dimensions (rows × columns) of $\mathbf{X}$, $\mathbf{y}$, $\mathbf{X}^\top\mathbf{X}$, $\mathbf{X}^\top\mathbf{y}$ and $\mathbf{b}$. <3pts>]
+
+Now compute $\mathbf{b}$ with matrix algebra. The code that brings the data in is given:
+
+```{python}
+import numpy as np
+import psycopg
+conn = psycopg.connect("dbname=retail")
+rows = conn.execute("SELECT is_uk, n_orders, n_products, log_total_value FROM customer_model").fetchall()
+conn.close()
+data = np.array(rows, dtype=float)
+features = data[:, :3]
+y = data[:, 3]
+#TODO [do only ONE of the two chunks: this one (Python) or the R chunk below. Build X (features with a column of 1's in front), compute XtX and Xty, and solve for b with np.linalg.solve. Do not use a regression function. Print b (you should get about 6.3312, -0.3376, 0.0537 and 0.0052) <5pts>]
+
+
+# check: a library's answer should be the same
+print(np.linalg.lstsq(X, y)[0])
+```
+
+```{r}
+library(DBI)
+con <- dbConnect(RPostgres::Postgres(), dbname = "retail", bigint = "numeric")
+d <- dbGetQuery(con, "SELECT is_uk, n_orders, n_products, log_total_value FROM customer_model")
+dbDisconnect(con)
+features <- as.matrix(d[, c("is_uk", "n_orders", "n_products")])
+y <- d$log_total_value
+#TODO [do only ONE of the two chunks: this one (R) or the Python chunk above. Build X (features with a column of 1's in front), compute XtX and Xty with crossprod, and solve for b with solve. Do not use lm. Print b (you should get about 6.3312, -0.3376, 0.0537 and 0.0052) <5pts>]
+
+
+# check: lm's answer should be the same
+print(coef(lm(log_total_value ~ is_uk + n_orders + n_products, data = d)))
+```
+
+#TODO [Interpret the $b$ of `is_uk` in words, remembering that the response is a log. What is held the same in this comparison? <2pts>]
+
+
+Now go back to the lecture's `order_model`, where the unit is the order:
+
+```sql
+#TODO [write one query on order_model that shows, for is_uk = 0 and for is_uk = 1, the number of orders, the average of log_order_value and the average of n_products (you should get 1823, 5.969, 23.15 and 16579, 5.534, 20.76) <2pts>]
+```
+
+
+# Part 4: What does OLS cost?
+
+No code here. Show your arithmetic.
+
+#TODO [Give the runtime in big-O of each step: multiplying $\mathbf{X}^\top\mathbf{X}$, multiplying $\mathbf{X}^\top\mathbf{y}$, and inverting $\mathbf{X}^\top\mathbf{X}$. Which step dominates when $n \gg p$? <3pts>]
+
+#TODO [Explain in one or two sentences where the $n$ and the $p^2$ in the cost of $\mathbf{X}^\top\mathbf{X}$ come from. <2pts>]
+
+#TODO [Assume $n \gg p$. About how many times longer does OLS take if (1) the shop gets 3 times as many orders, (2) you use 3 times as many features, (3) you replace `is_uk` by the country dummies of Part 1, so that $p$ grows from 4 to your answer there? <3pts>]
+
+#TODO [An online shop has $n$ = 500 million orders and $p_0$ = 40 columns, stored as 8-byte numbers. How many GB of memory does $\mathbf{X}$ need? How many KB does $\mathbf{X}^\top\mathbf{X}$ need? Which of the two fits in your laptop? <3pts>]
+
+# Part 5: OLS as a streaming algorithm
+
+Pretend that it is the end of November 2011. You have fitted the lecture's `order_model` regression on all the orders so far, and you kept only $\mathbf{X}^\top\mathbf{X}$ and $\mathbf{X}^\top\mathbf{y}$. Then the orders of December arrive. The first December order is invoice 579899.
+
+```{python}
+import numpy as np
+import psycopg
+conn = psycopg.connect("dbname=retail")
+def get_rows(condition):               # returns X (with the column of 1's) and y
+    rows = conn.execute("SELECT 1, is_uk, n_products, is_sunday, is_q4, log_order_value FROM order_model WHERE " + condition).fetchall()
+    data = np.array(rows, dtype=float)
+    return data[:, :5], data[:, 5]
+X_old, y_old = get_rows("invoice_no < '579899'")      # 17626 rows
+X_new, y_new = get_rows("invoice_no >= '579899'")     # 776 rows
+X_all, y_all = get_rows("true")                       # 18402 rows
+conn.close()
+#TODO [do only ONE of the two chunks: this one (Python) or the R chunk below. (1) Compute XtX and Xty from the old rows only. (2) Update both using X_new and y_new, without touching X_old, y_old, X_all or y_all again, and compute b_stream. (3) Compute b_batch from X_all and y_all. Print both (you should get about 5.5826, -0.3807, 0.0182, -0.2049 and -0.0536 twice) <6pts>]
+
+```
+
+```{r}
+library(DBI)
+con <- dbConnect(RPostgres::Postgres(), dbname = "retail", bigint = "numeric")
+get_rows <- function(condition) {      # returns X (with the column of 1's) and y
+  d <- dbGetQuery(con, paste("SELECT is_uk, n_products, is_sunday, is_q4, log_order_value FROM order_model WHERE", condition))
+  list(X = cbind(1, as.matrix(d[, 1:4])), y = d$log_order_value)
+}
+old <- get_rows("invoice_no < '579899'")              # 17626 rows
+new <- get_rows("invoice_no >= '579899'")             # 776 rows
+all <- get_rows("true")                               # 18402 rows
+dbDisconnect(con)
+#TODO [do only ONE of the two chunks: this one (R) or the Python chunk above. (1) Compute XtX and Xty from old$X and old$y only. (2) Update both using new$X and new$y, without touching old or all again, and compute b_stream. (3) Compute b_batch from all$X and all$y. Print both (you should get about 5.5826, -0.3807, 0.0182, -0.2049 and -0.0536 twice) <6pts>]
+
+```
+
+#TODO [Fill in for this update, with $n$ old rows and $m$ new rows: the runtime and the memory of batch OLS, and of streaming OLS, in big-O. Which of the four do not depend on $n$? <3pts>]
+
+
+#TODO [Can you do the same for the median: keep a few numbers from the old rows, and update them with the new rows? Why or why not? <1pts>]
+
+# Part 6: The live demo
+
+Now with orders that really arrive. This is the demo of the lecture. Open three terminals, and in the second and the third change into the folder `labs/09` where the scripts are.
+
+**Terminal 1** is `psql retail`:
+
+```sql
+SELECT (SELECT count(*) FROM invoices)    AS invoices,
+       (SELECT count(*) FROM order_model) AS data_frame_rows;
+\watch 2
+```
+
+**Terminal 2** is the shop (it needs your `bigdata` environment):
+
+```bash
+python3 add_orders.py
+```
+
+**Terminal 3** is the model. Run this three times, and wait about 20 seconds in between:
+
+```bash
+Rscript ols_batch_vs_stream.R
+```
+
+#TODO [Paste the output of the three runs of the R script. <3pts>]
+
+#TODO [Compare the first run with the second. Why does the streaming method read every row in the first run but only a few in the second? <2pts>]
+
+#TODO [In the third run, compare `rows_read`, `seconds` and `MB_held` of the two methods. Which of these six numbers would hardly change if the shop had 1000 times as many old orders? <2pts>]
+
+Stop the shop with Ctrl-C, delete the synthetic orders, and forget the saved sums:
+
+```bash
+python3 add_orders.py --cleanup
+Rscript ols_batch_vs_stream.R --reset
+```
+
+```sql
+#TODO [check that the cleanup worked: count the rows of invoices and of order_model again (you should get 25900 and 18402) <1pts>]
+```
+
+#TODO [Now think about `customer_model` of Part 2. Tomorrow customer 12347 places another order. Is it enough to add the new row to $\mathbf{X}^\top\mathbf{X}$, as we did for `order_model`? Why or why not? <2pts>]
+
+# Part 7: Toward logistic regression
+
+No code here. About 16% of the invoices of known customers are cancellations, and the shop wants to understand them. The unit is now an invoice with a known customer, cancelled or not, and the response is $y = 1$ if it is a cancellation and $y = 0$ if not.
+
+#TODO [What is the response space now? <1pts>]
+
+#TODO [What is the distribution of $Y_i$ in this model? What do we assume about the different $Y_i$'s, and why might that be wrong for these invoices? <2pts>]
+
+#TODO [Why can we not use the linear function $\mathbf{w} \cdot \mathbf{x}$ itself as the probability? What does the link function $\phi$ do about it, and why must it be strictly increasing? <3pts>]
+
+I fitted a logistic regression to the 22190 invoices with $x_1$ = `is_uk` and $x_2$ = `is_q4` (1 in October, November and December):
+
+$$
+P(Y = 1 \mid \mathbf{x}) = \frac{1}{1 + e^{-(-1.39 \, - \, 0.20 \, x_1 \, - \, 0.15 \, x_2)}}
+$$
+
+#TODO [Compute the probability of a cancellation (1) for an export invoice in March and (2) for a UK invoice in November (you should get about 0.199 and 0.149) <2pts>]
+
+#TODO [Say in words what the $b$ of `is_uk` means. <3pts>]
+
+#TODO [What makes logistic regression a *generalized linear model*? Which part of it is still linear, and which part is not? Give one reason from the lecture for choosing the logistic link and not one of the other link functions. <3pts>]
+
+# Part 8: Measuring the runtime (MASTERS ONLY)
+
+**This entire part is optional for undergraduates but required for MASTERS students.**
+
+Does OLS really take $O(np^2)$ time? If the time is $t \approx c \, n^a p^b$, then $\log t = \log c + a \log n + b \log p$, so a regression of $\log t$ on $\log n$ and $\log p$ estimates $a$ and $b$. The function that measures one OLS is given:
+
+```{python}
+import time
+import numpy as np
+rng = np.random.default_rng(52002)
+X_all = rng.random((40000, 800))
+y_all = rng.random(40000)
+def ols_seconds(n, p, reps=5):         # the median time of a few runs
+    X, y = X_all[:n, :p].copy(), y_all[:n]
+    times = []
+    for _ in range(reps):
+        start = time.perf_counter()
+        np.linalg.solve(X.T @ X, X.T @ y)
+        times.append(time.perf_counter() - start)
+    return np.median(times)
+#TODO [MASTERS ONLY: do only ONE of the two chunks: this one (Python) or the R chunk below. Time OLS for all 12 combinations of n = 10000, 20000, 40000 and p = 100, 200, 400, 800. Print the 12 times, and then the estimates of a and b from an OLS of log t on log n and log p <5pts>]
+
+```
+
+```{r}
+set.seed(52002)
+X_all <- matrix(runif(40000 * 800), nrow = 40000)
+y_all <- runif(40000)
+ols_seconds <- function(n, p, reps = 5) {   # the median time of a few runs
+  X <- X_all[1:n, 1:p]
+  y <- y_all[1:n]
+  median(replicate(reps, system.time(solve(crossprod(X), crossprod(X, y)))[["elapsed"]]))
+}
+#TODO [MASTERS ONLY: do only ONE of the two chunks: this one (R) or the Python chunk above. Time OLS for all 12 combinations of n = 10000, 20000, 40000 and p = 100, 200, 400, 800. Print the 12 times, and then the estimates of a and b from an OLS of log t on log n and log p <5pts>]
+
+```
+
+#TODO [MASTERS ONLY: Which $a$ and $b$ does the theory predict, and how close are yours? Give a reason from the lecture why the measured $b$ is usually smaller than the predicted one. <3pts>]
+
+#TODO [MASTERS ONLY: In Part 6 you saw that `customer_model` does not stream like `order_model`. Suppose customer 12347's row changes from $\mathbf{x}_{old}$, $y_{old}$ to $\mathbf{x}_{new}$, $y_{new}$, and you know both. How could you still update $\mathbf{X}^\top\mathbf{X}$ and $\mathbf{X}^\top\mathbf{y}$ without reading the other rows? <3pts>]
+
+#TODO [MASTERS ONLY: Starting from $p = \frac{1}{1 + e^{-u}}$ with $u = \mathbf{w} \cdot \mathbf{x}$, show that the log of the odds is $u$. <2pts>]
+
+# Part 9: Updating the inverse with Sherman-Morrison (MASTERS ONLY)
+
+**This entire part is optional for undergraduates but required for MASTERS students.**
+
+In Part 5 you updated $\mathbf{X}^\top\mathbf{X}$ and then solved for $\mathbf{b}$ once. If the shop wants a new $\mathbf{b}$ after *every* order, it has to solve every time. The Sherman-Morrison formula of the lecture updates the inverse directly when one row $\mathbf{x}$ arrives:
+
+$$
+(\mathbf{A} + \mathbf{x}^\top \mathbf{x})^{-1} = \mathbf{A}^{-1} - \frac{\mathbf{A}^{-1} \mathbf{x}^\top \, \mathbf{x} \mathbf{A}^{-1}}{1 + \mathbf{x} \mathbf{A}^{-1} \mathbf{x}^\top}
+$$
+
+#TODO [MASTERS ONLY: Take the simplest case, where $\mathbf{A}$ is just a number $a > 0$ and $\mathbf{x}$ is just a number $x$. Show with algebra that the right side of the formula equals $\frac{1}{a + x^2}$. <2pts>]
+
+Now start from the inverse for the orders before December and let the 776 December orders arrive one at a time:
+
+```{python}
+import numpy as np
+import psycopg
+conn = psycopg.connect("dbname=retail")
+def get_rows(condition):               # returns X (with the column of 1's) and y
+    rows = conn.execute("SELECT 1, is_uk, n_products, is_sunday, is_q4, log_order_value FROM order_model WHERE " + condition).fetchall()
+    data = np.array(rows, dtype=float)
+    return data[:, :5], data[:, 5]
+X_old, y_old = get_rows("invoice_no < '579899'")      # 17626 rows
+X_new, y_new = get_rows("invoice_no >= '579899'")     # 776 rows
+conn.close()
+A_inv = np.linalg.inv(X_old.T @ X_old)                # the only time we invert a matrix
+Xty = X_old.T @ y_old
+for i in range(len(y_new)):
+    x = X_new[i:i+1, :]                               # row i as a 1 x 5 matrix
+    #TODO [MASTERS ONLY: do only ONE of the two chunks: this one (Python) or the R chunk below. Update A_inv with the Sherman-Morrison formula and update Xty with this row. Do not call inv or solve <5pts>]
+
+b = A_inv @ Xty
+print(b)      # you should get the b of Part 5: 5.5826, -0.3807, 0.0182, -0.2049 and -0.0536
+```
+
+```{r}
+library(DBI)
+con <- dbConnect(RPostgres::Postgres(), dbname = "retail", bigint = "numeric")
+get_rows <- function(condition) {      # returns X (with the column of 1's) and y
+  d <- dbGetQuery(con, paste("SELECT is_uk, n_products, is_sunday, is_q4, log_order_value FROM order_model WHERE", condition))
+  list(X = cbind(1, as.matrix(d[, 1:4])), y = d$log_order_value)
+}
+old <- get_rows("invoice_no < '579899'")              # 17626 rows
+new <- get_rows("invoice_no >= '579899'")             # 776 rows
+dbDisconnect(con)
+A_inv <- solve(crossprod(old$X))                      # the only time we invert a matrix
+Xty <- crossprod(old$X, old$y)
+for (i in 1:length(new$y)) {
+  x <- new$X[i, , drop = FALSE]                       # row i as a 1 x 5 matrix
+  #TODO [MASTERS ONLY: do only ONE of the two chunks: this one (R) or the Python chunk above. Update A_inv with the Sherman-Morrison formula and update Xty with this row. Do not call solve <5pts>]
+
+}
+b <- A_inv %*% Xty
+print(c(b))   # you should get the b of Part 5: 5.5826, -0.3807, 0.0182, -0.2049 and -0.0536
+```
+
+#TODO [MASTERS ONLY: Give the dimensions of $\mathbf{A}^{-1}\mathbf{x}^\top$ and of $\mathbf{x}\mathbf{A}^{-1}\mathbf{x}^\top$. Use them to explain why one update costs $O(p^2)$ and not $O(p^3)$. <2pts>]
+
+#TODO [MASTERS ONLY: $m$ new rows arrive. Compare the runtime in big-O of (1) solving for $\mathbf{b}$ again after every row and (2) using Sherman-Morrison after every row. If the shop needs $\mathbf{b}$ only once, after all $m$ rows, is Sherman-Morrison still worth it? <3pts>]
+
+# Final checklist
+
+Before you push, check that:
+
+* every `#TODO` has a line afterwards that is filled in with your SQL, the real output, or a written English answer to the question in your own words (where there is a Python and an R chunk, only one of them);
+* you ran the cleanup of Part 6, so that `retail` has no synthetic orders in it;
+* the database `retail` still has your four tables, the lecture's four views and your `customer_model`;
+* the file renders: `quarto render lab09.qmd` produces an HTML page with no errors (nothing in this lab is executed during rendering).
