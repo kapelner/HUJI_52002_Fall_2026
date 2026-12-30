@@ -10,8 +10,8 @@ There are heavy tech requirements for this class. I have tried to make a complet
 
 <!-- 
 * [Lab 11, not due](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/labs/lab11.qmd) pushed to your github repo 
-* [Lab 10, due Jan 13 23:59](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/labs/lab10.qmd) pushed to your github repo
-* [Lab 9, due Jan 6 23:59](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/labs/lab09.qmd) pushed to your github repo-->
+* [Lab 10, due Jan 13 23:59](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/labs/lab10.qmd) pushed to your github repo-->
+* [Lab 9, due Jan 6 23:59](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/labs/lab09.qmd) pushed to your github repo
 * [Lab 8, due Dec 30 23:59](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/labs/lab08.qmd) pushed to your github repo
 * [Lab 7, due Dec 22 23:59](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/labs/lab07.qmd) pushed to your github repo
 * [Lab 6, due Dec 13 23:59](https://github.com/kapelner/HUJI_52002_Fall_2026/blob/main/labs/lab06.qmd) pushed to your github repo
